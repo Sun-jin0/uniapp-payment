@@ -1,0 +1,300 @@
+<template>
+  <div class="system-config">
+    <div class="page-header">
+      <div class="left">
+        <h2>系统配置</h2>
+        <p class="subtitle">配置图床(OSS)、微信支付等核心服务参数（仅超级管理员可见）</p>
+      </div>
+    </div>
+
+    <el-tabs v-model="activeTab" type="border-card">
+      <!-- 阿里云 OSS 配置 -->
+      <el-tab-pane label="图床配置 (OSS)" name="oss">
+        <el-form :model="ossConfig" label-width="160px" v-loading="loading">
+          <el-card shadow="never" class="config-card">
+            <template #header>
+              <div class="card-header">
+                <span>阿里云 OSS 配置</span>
+                <el-tag type="info" size="small">用于图片上传和存储</el-tag>
+              </div>
+            </template>
+
+            <el-form-item label="Access Key ID">
+              <el-input v-model="ossConfig.oss_access_key_id" placeholder="LTAI..." show-password />
+            </el-form-item>
+
+            <el-form-item label="Access Key Secret">
+              <el-input v-model="ossConfig.oss_access_key_secret" placeholder="请输入 Secret" show-password />
+            </el-form-item>
+
+            <el-form-item label="Bucket 名称">
+              <el-input v-model="ossConfig.oss_bucket" placeholder="例如：ojld1" />
+            </el-form-item>
+
+            <el-form-item label="Endpoint">
+              <el-input v-model="ossConfig.oss_endpoint" placeholder="例如：oss-cn-beijing.aliyuncs.com" />
+            </el-form-item>
+
+            <el-form-item label="Region">
+              <el-input v-model="ossConfig.oss_region" placeholder="例如：oss-cn-beijing" />
+            </el-form-item>
+
+            <el-form-item label="自定义域名">
+              <el-input v-model="ossConfig.oss_custom_domain" placeholder="例如：ojld1.oss-cn-beijing.aliyuncs.com" />
+            </el-form-item>
+
+            <el-form-item>
+              <el-button type="primary" @click="saveOssConfig" :loading="saving">保存 OSS 配置</el-button>
+              <el-button @click="loadConfigs">重置</el-button>
+            </el-form-item>
+          </el-card>
+        </el-form>
+      </el-tab-pane>
+
+      <!-- 微信支付配置 -->
+      <el-tab-pane label="微信支付配置" name="wxpay">
+        <el-form :model="wxPayConfig" label-width="180px" v-loading="loading">
+          <el-card shadow="never" class="config-card">
+            <template #header>
+              <div class="card-header">
+                <span>微信小程序配置</span>
+                <el-tag type="success" size="small">小程序登录与支付</el-tag>
+              </div>
+            </template>
+
+            <el-form-item label="App ID">
+              <el-input v-model="wxPayConfig.wx_app_id" placeholder="wx..." />
+            </el-form-item>
+
+            <el-form-item label="App Secret">
+              <el-input v-model="wxPayConfig.wx_app_secret" placeholder="请输入 App Secret" show-password />
+            </el-form-item>
+          </el-card>
+
+          <el-card shadow="never" class="config-card" style="margin-top: 20px;">
+            <template #header>
+              <div class="card-header">
+                <span>微信支付 V3 配置</span>
+                <el-tag type="warning" size="small">会员支付功能</el-tag>
+              </div>
+            </template>
+
+            <el-form-item label="商户号 (MchID)">
+              <el-input v-model="wxPayConfig.wx_pay_mch_id" placeholder="请输入微信支付商户号" />
+            </el-form-item>
+
+            <el-form-item label="APIv3 密钥">
+              <el-input v-model="wxPayConfig.wx_pay_api_v3_key" placeholder="请在微信支付商户平台设置" show-password />
+            </el-form-item>
+
+            <el-form-item label="证书序列号">
+              <el-input v-model="wxPayConfig.wx_pay_cert_serial_no" placeholder="商户API证书序列号" />
+            </el-form-item>
+
+            <el-form-item label="证书路径 (Cert)">
+              <el-input v-model="wxPayConfig.wx_pay_cert_path" placeholder="例如：certs/apiclient_cert.pem" />
+            </el-form-item>
+
+            <el-form-item label="私钥路径 (Key)">
+              <el-input v-model="wxPayConfig.wx_pay_key_path" placeholder="例如：certs/apiclient_key.pem" />
+            </el-form-item>
+
+            <el-form-item>
+              <el-button type="primary" @click="saveWxPayConfig" :loading="saving">保存微信支付配置</el-button>
+              <el-button @click="loadConfigs">重置</el-button>
+            </el-form-item>
+          </el-card>
+        </el-form>
+      </el-tab-pane>
+
+      <!-- 其他配置 -->
+      <el-tab-pane label="其他配置" name="other">
+        <el-form :model="otherConfig" label-width="160px" v-loading="loading">
+          <el-card shadow="never" class="config-card">
+            <template #header>
+              <div class="card-header">
+                <span>前端地址与其他</span>
+              </div>
+            </template>
+
+            <el-form-item label="前端 URL">
+              <el-input v-model="otherConfig.frontend_url" placeholder="例如：https://yizhansa.cn" />
+            </el-form-item>
+
+            <el-form-item>
+              <el-button type="primary" @click="saveOtherConfig" :loading="saving">保存配置</el-button>
+              <el-button @click="loadConfigs">重置</el-button>
+            </el-form-item>
+          </el-card>
+        </el-form>
+      </el-tab-pane>
+    </el-tabs>
+  </div>
+</template>
+
+<script setup>
+import { ref, onMounted } from 'vue'
+import { adminApi } from '../api'
+import { ElMessage } from 'element-plus'
+
+const activeTab = ref('oss')
+const loading = ref(false)
+const saving = ref(false)
+
+const ossConfig = ref({
+  oss_access_key_id: '',
+  oss_access_key_secret: '',
+  oss_bucket: '',
+  oss_endpoint: '',
+  oss_region: '',
+  oss_custom_domain: ''
+})
+
+const wxPayConfig = ref({
+  wx_app_id: '',
+  wx_app_secret: '',
+  wx_pay_mch_id: '',
+  wx_pay_api_v3_key: '',
+  wx_pay_cert_serial_no: '',
+  wx_pay_cert_path: '',
+  wx_pay_key_path: ''
+})
+
+const otherConfig = ref({
+  frontend_url: ''
+})
+
+const loadConfigs = async () => {
+  loading.value = true
+  try {
+    const res = await adminApi.getSystemConfigs()
+    if (res.code === 0 && res.data) {
+      const configs = {}
+      res.data.forEach(item => {
+        configs[item.config_key] = item.config_value
+      })
+
+      // 填充 OSS
+      Object.keys(ossConfig.value).forEach(key => {
+        if (configs[key] !== undefined) ossConfig.value[key] = configs[key]
+      })
+
+      // 填充微信支付
+      Object.keys(wxPayConfig.value).forEach(key => {
+        if (configs[key] !== undefined) wxPayConfig.value[key] = configs[key]
+      })
+
+      // 填充其他
+      Object.keys(otherConfig.value).forEach(key => {
+        if (configs[key] !== undefined) otherConfig.value[key] = configs[key]
+      })
+    }
+  } catch (error) {
+    console.error('Failed to load system configs:', error)
+    ElMessage.error('加载配置失败')
+  } finally {
+    loading.value = false
+  }
+}
+
+const saveOssConfig = async () => {
+  saving.value = true
+  try {
+    const descriptions = {
+      oss_access_key_id: '阿里云 OSS AccessKey ID',
+      oss_access_key_secret: '阿里云 OSS AccessKey Secret',
+      oss_bucket: '阿里云 OSS Bucket',
+      oss_endpoint: '阿里云 OSS Endpoint',
+      oss_region: '阿里云 OSS Region',
+      oss_custom_domain: '阿里云 OSS 自定义域名'
+    }
+    for (const [key, value] of Object.entries(ossConfig.value)) {
+      await adminApi.saveConfigs({ key, value, description: descriptions[key] || key })
+    }
+    ElMessage.success('OSS 配置保存成功')
+  } catch (error) {
+    console.error('Failed to save OSS config:', error)
+    ElMessage.error('保存失败')
+  } finally {
+    saving.value = false
+  }
+}
+
+const saveWxPayConfig = async () => {
+  saving.value = true
+  try {
+    const descriptions = {
+      wx_app_id: '微信小程序 AppID',
+      wx_app_secret: '微信小程序 AppSecret',
+      wx_pay_mch_id: '微信支付商户号',
+      wx_pay_api_v3_key: '微信支付 APIv3 密钥',
+      wx_pay_cert_serial_no: '微信支付证书序列号',
+      wx_pay_cert_path: '微信支付证书路径',
+      wx_pay_key_path: '微信支付私钥路径'
+    }
+    for (const [key, value] of Object.entries(wxPayConfig.value)) {
+      await adminApi.saveConfigs({ key, value, description: descriptions[key] || key })
+    }
+    ElMessage.success('微信支付配置保存成功')
+  } catch (error) {
+    console.error('Failed to save wx pay config:', error)
+    ElMessage.error('保存失败')
+  } finally {
+    saving.value = false
+  }
+}
+
+const saveOtherConfig = async () => {
+  saving.value = true
+  try {
+    const descriptions = {
+      frontend_url: '前端 URL 地址'
+    }
+    for (const [key, value] of Object.entries(otherConfig.value)) {
+      await adminApi.saveConfigs({ key, value, description: descriptions[key] || key })
+    }
+    ElMessage.success('配置保存成功')
+  } catch (error) {
+    console.error('Failed to save other config:', error)
+    ElMessage.error('保存失败')
+  } finally {
+    saving.value = false
+  }
+}
+
+onMounted(() => {
+  loadConfigs()
+})
+</script>
+
+<style scoped>
+.system-config {
+  padding: 10px;
+}
+
+.page-header {
+  margin-bottom: 20px;
+}
+
+.page-header h2 {
+  margin: 0;
+  font-size: 20px;
+  color: #303133;
+}
+
+.subtitle {
+  margin: 5px 0 0;
+  color: #909399;
+  font-size: 14px;
+}
+
+.config-card {
+  margin-bottom: 20px;
+}
+
+.card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+</style>

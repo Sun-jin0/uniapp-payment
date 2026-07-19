@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const adminController = require('../controllers/adminController');
-const { auth, adminAuth } = require('../middleware/auth');
+const { auth, adminAuth, superAdminAuth } = require('../middleware/auth');
 const { paginationValidation, idValidation } = require('../middleware/validation');
 
 // 用户管理
@@ -35,6 +35,10 @@ router.put('/banners/:id/status', auth, adminAuth, adminController.updateBannerS
 const appConfigController = require('../controllers/appConfigController');
 router.get('/configs', auth, adminAuth, appConfigController.getAdminConfigs);
 router.post('/configs', auth, adminAuth, appConfigController.updateConfig);
+
+// 系统高级配置（仅超级管理员）
+router.get('/system-configs', auth, superAdminAuth, appConfigController.getSystemConfigs);
+router.post('/system-configs', auth, superAdminAuth, appConfigController.updateConfig);
 
 // 公告管理
 router.get('/notices', auth, adminAuth, paginationValidation, adminController.getNotices);

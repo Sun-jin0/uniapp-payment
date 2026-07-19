@@ -1,38 +1,71 @@
 const { S3Client, PutObjectCommand } = require('@aws-sdk/client-s3');
 const fs = require('fs');
 const path = require('path');
+const pool = require('../config/mysql');
 
-// OSS配置 - 从环境变量读取阿里云OSS配置
-// 原hi168配置（已注释，如需切换回来可取消注释）:
-// const OSS_CONFIG = {
-//   accessKeyId: 'F6IY1QRB154UPZTB9U86',
-//   secretAccessKey: 'bZtqIRubTHshz9PLMBJemQZyfgsCL5iBprb6AkhB',
-//   endpoint: 'https://s3.hi168.com',
-//   bucket: 'hi168-26998-7111ilq6',
-//   region: 'us-west-1',
-//   customDomain: 's3.hi168.com/hi168-26998-7111ilq6'
-// };
+// 缓存：数据库配置 + S3 客户端
+let cachedConfig = null;
+let cachedS3Client = null;
+let configLoadTime = 0;
+const CONFIG_CACHE_TTL = 5 * 60 * 1000; // 5分钟缓存
 
-// 当前阿里云OSS配置（必须从环境变量读取，禁止硬编码密钥）
-const OSS_CONFIG = {
-  accessKeyId: process.env.OSS_ACCESS_KEY_ID,
-  secretAccessKey: process.env.OSS_ACCESS_KEY_SECRET,
-  endpoint: `https://${process.env.OSS_ENDPOINT || 'oss-cn-beijing.aliyuncs.com'}`,
-  bucket: process.env.OSS_BUCKET,
-  region: process.env.OSS_REGION || 'oss-cn-beijing',
-  customDomain: process.env.OSS_CUSTOM_DOMAIN
-};
+/**
+ * 从数据库读取 OSS 配置，优先使用数据库配置，回退到 .env
+ */
+async function getOSSConfig() {
+  // 缓存未过期则直接返回
+  if (cachedConfig && Date.now() - configLoadTime < CONFIG_CACHE_TTL) {
+    return { config: cachedConfig, client: cachedS3Client };
+  }
 
-// 创建S3客户端 - 阿里云OSS必须使用virtual-hosted style
-const s3Client = new S3Client({
-  credentials: {
-    accessKeyId: OSS_CONFIG.accessKeyId,
-    secretAccessKey: OSS_CONFIG.secretAccessKey
-  },
-  endpoint: OSS_CONFIG.endpoint,
-  region: OSS_CONFIG.region,
-  forcePathStyle: false  // 阿里云OSS不支持path-style，必须使用virtual-hosted style
-});
+  let dbConfig = {};
+  try {
+    const [rows] = await pool.query(
+      "SELECT config_key, config_value FROM app_configs WHERE config_key LIKE 'oss_%'"
+    );
+    rows.forEach(row => {
+      dbConfig[row.config_key] = row.config_value;
+    });
+  } catch (error) {
+    console.warn('从数据库读取OSS配置失败，使用.env配置:', error.message);
+  }
+
+  // 数据库配置优先，回退到 .env
+  const config = {
+    accessKeyId: dbConfig.oss_access_key_id || process.env.OSS_ACCESS_KEY_ID,
+    secretAccessKey: dbConfig.oss_access_key_secret || process.env.OSS_ACCESS_KEY_SECRET,
+    endpoint: `https://${dbConfig.oss_endpoint || process.env.OSS_ENDPOINT || 'oss-cn-beijing.aliyuncs.com'}`,
+    bucket: dbConfig.oss_bucket || process.env.OSS_BUCKET,
+    region: dbConfig.oss_region || process.env.OSS_REGION || 'oss-cn-beijing',
+    customDomain: dbConfig.oss_custom_domain || process.env.OSS_CUSTOM_DOMAIN
+  };
+
+  // 创建 S3 客户端
+  const client = new S3Client({
+    credentials: {
+      accessKeyId: config.accessKeyId,
+      secretAccessKey: config.secretAccessKey
+    },
+    endpoint: config.endpoint,
+    region: config.region,
+    forcePathStyle: false
+  });
+
+  cachedConfig = config;
+  cachedS3Client = client;
+  configLoadTime = Date.now();
+
+  return { config, client };
+}
+
+/**
+ * 清除配置缓存（保存配置后调用）
+ */
+function clearConfigCache() {
+  cachedConfig = null;
+  cachedS3Client = null;
+  configLoadTime = 0;
+}
 
 /**
  * 获取文件的Content-Type
@@ -55,18 +88,15 @@ function getContentType(filePath) {
 
 /**
  * 上传文件到OSS
- * @param {string} localFilePath - 本地文件路径
- * @param {string} objectName - 对象名称（可选）
- * @returns {Promise<string>} - 返回文件URL
  */
 async function uploadToOSS(localFilePath, objectName = null) {
   try {
-    // 检查文件是否存在
     if (!fs.existsSync(localFilePath)) {
       throw new Error(`文件不存在: ${localFilePath}`);
     }
 
-    // 生成对象名称
+    const { config: OSS_CONFIG, client: s3Client } = await getOSSConfig();
+
     if (!objectName) {
       const ext = path.extname(localFilePath);
       const timestamp = Date.now();
@@ -74,24 +104,20 @@ async function uploadToOSS(localFilePath, objectName = null) {
       objectName = `uploads/${timestamp}-${random}${ext}`;
     }
 
-    // 读取文件
     const fileContent = fs.readFileSync(localFilePath);
     const contentType = getContentType(localFilePath);
 
-    // 上传参数 - 添加Content-Disposition为inline以支持预览
     const params = {
       Bucket: OSS_CONFIG.bucket,
       Key: objectName,
       Body: fileContent,
       ContentType: contentType,
-      ContentDisposition: 'inline'  // 强制预览，不下载
+      ContentDisposition: 'inline'
     };
 
-    // 执行上传
     const command = new PutObjectCommand(params);
     await s3Client.send(command);
 
-    // 生成访问URL - 使用自定义域名
     const fileUrl = `https://${OSS_CONFIG.customDomain}/${objectName}`;
     console.log('✅ 文件上传成功:', fileUrl);
     
@@ -104,19 +130,17 @@ async function uploadToOSS(localFilePath, objectName = null) {
 
 /**
  * 上传Buffer到OSS
- * @param {Buffer} buffer - 文件Buffer
- * @param {string} objectName - 对象名称
- * @param {string} contentType - 内容类型
- * @returns {Promise<string>} - 返回文件URL
  */
 async function uploadBufferToOSS(buffer, objectName, contentType = 'application/octet-stream') {
   try {
+    const { config: OSS_CONFIG, client: s3Client } = await getOSSConfig();
+
     const params = {
       Bucket: OSS_CONFIG.bucket,
       Key: objectName,
       Body: buffer,
       ContentType: contentType,
-      ContentDisposition: 'inline'  // 强制预览，不下载
+      ContentDisposition: 'inline'
     };
 
     const command = new PutObjectCommand(params);
@@ -134,5 +158,6 @@ async function uploadBufferToOSS(buffer, objectName, contentType = 'application/
 
 module.exports = {
   uploadToOSS,
-  uploadBufferToOSS
+  uploadBufferToOSS,
+  clearConfigCache
 };

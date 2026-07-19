@@ -1,9 +1,31 @@
 const express = require('express');
 const router = express.Router();
+const multer = require('multer');
+const path = require('path');
+const fs = require('fs');
 const appConfigController = require('../controllers/appConfigController');
 const publicController = require('../controllers/publicController');
 const panResourceController = require('../controllers/panResourceController');
+const excelImportController = require('../controllers/excelImportController');
 const { auth, adminAuth, optionalAuth } = require('../middleware/auth');
+
+// Excel文件上传配置
+const excelUploadDir = path.join(__dirname, '../uploads/temp');
+if (!fs.existsSync(excelUploadDir)) {
+  fs.mkdirSync(excelUploadDir, { recursive: true });
+}
+const excelUpload = multer({
+  dest: excelUploadDir,
+  limits: { fileSize: 50 * 1024 * 1024 }, // 50MB
+  fileFilter: (req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (['.xlsx', '.xls'].includes(ext)) {
+      cb(null, true);
+    } else {
+      cb(new Error('只支持 .xlsx 和 .xls 格式'));
+    }
+  }
+});
 
 // Pan Resource routes
 router.get('/pan-resources', panResourceController.getPanResources);
@@ -79,6 +101,10 @@ router.delete('/question-bank/notes', auth, publicController.deleteQuestionNote)
 router.post('/question-bank/notes/toggle-like', auth, publicController.toggleNoteLike);
 router.post('/question-bank/import', publicController.importData);
 router.post('/question-bank/preview-import', publicController.previewImport);
+// Excel导入
+router.post('/admin/question-bank/import-excel', adminAuth, excelUpload.single('file'), excelImportController.importFromExcel);
+router.get('/admin/question-bank/excel-template', adminAuth, excelImportController.downloadTemplate);
+router.post('/admin/question-bank/preview-excel', adminAuth, excelUpload.single('file'), excelImportController.previewExcelImport);
 router.post('/question-bank/structure', publicController.structureBook);
 router.get('/question-bank/chapters', publicController.getBookChapters);
 router.get('/question-bank/book-types', publicController.getBookTypes);

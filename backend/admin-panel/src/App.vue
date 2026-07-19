@@ -75,6 +75,7 @@
           <el-menu-item index="/qq-groups">QQ群管理</el-menu-item>
           <el-menu-item index="/cards">卡牌管理</el-menu-item>
           <el-menu-item index="/checkin">打卡管理</el-menu-item>
+          <el-menu-item v-if="isSuperAdmin" index="/system/config/advanced">系统高级配置</el-menu-item>
         </el-sub-menu>
       </el-menu>
     </el-aside>
@@ -135,6 +136,7 @@ const router = useRouter()
 
 const activeMenu = computed(() => route.path)
 const currentPageTitle = computed(() => route.meta.title || '仪表盘')
+const isSuperAdmin = computed(() => localStorage.getItem('userRole') === '1')
 
 const logout = () => {
   localStorage.removeItem('admin_token')

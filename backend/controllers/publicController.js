@@ -782,6 +782,15 @@ exports.adminGetFeedbacks = async (req, res) => {
       if (!fieldNames.includes('year')) await pool.query('ALTER TABLE public_questions ADD COLUMN year VARCHAR(20) AFTER score');
       if (!fieldNames.includes('status')) await pool.query('ALTER TABLE public_questions ADD COLUMN status INT DEFAULT 1 AFTER year');
       if (!fieldNames.includes('pic_url')) await pool.query('ALTER TABLE public_questions ADD COLUMN pic_url TEXT AFTER status');
+      if (!fieldNames.includes('title_richtext')) await pool.query('ALTER TABLE public_questions ADD COLUMN title_richtext TEXT AFTER title');
+      if (!fieldNames.includes('option_type')) await pool.query('ALTER TABLE public_questions ADD COLUMN option_type INT DEFAULT 1 AFTER options');
+      if (!fieldNames.includes('answer_richtext')) await pool.query('ALTER TABLE public_questions ADD COLUMN answer_richtext TEXT AFTER answer');
+      if (!fieldNames.includes('media_style_width')) await pool.query('ALTER TABLE public_questions ADD COLUMN media_style_width VARCHAR(20) DEFAULT "100%" AFTER media_type');
+      if (!fieldNames.includes('comments_img')) await pool.query('ALTER TABLE public_questions ADD COLUMN comments_img TEXT AFTER explanation');
+      if (!fieldNames.includes('title_text_format')) await pool.query('ALTER TABLE public_questions ADD COLUMN title_text_format INT DEFAULT 1 AFTER title_richtext');
+      if (!fieldNames.includes('answer_text_format')) await pool.query('ALTER TABLE public_questions ADD COLUMN answer_text_format INT DEFAULT 1 AFTER answer_richtext');
+      if (!fieldNames.includes('eid')) await pool.query('ALTER TABLE public_questions ADD COLUMN eid INT AFTER question_source');
+      if (!fieldNames.includes('cid')) await pool.query('ALTER TABLE public_questions ADD COLUMN cid INT AFTER eid');
     } catch (e) {}
 
     await pool.query(`

@@ -246,6 +246,12 @@ const routes = [
     meta: { title: '打卡管理' }
   },
   {
+    path: '/system/config/advanced',
+    name: 'SystemConfig',
+    component: () => import('../pages/SystemConfig.vue'),
+    meta: { title: '系统高级配置', superAdminOnly: true }
+  },
+  {
     path: '/user-exam/math-paper',
     name: 'MathPaperSelect',
     component: () => import('../pages/user-exam/MathPaperSelect.vue'),
@@ -298,6 +304,8 @@ router.beforeEach((to, from, next) => {
   }
   if (to.path !== '/login' && !token) {
     next('/login')
+  } else if (to.meta?.superAdminOnly && localStorage.getItem('userRole') !== '1') {
+    next('/dashboard')
   } else {
     next()
   }

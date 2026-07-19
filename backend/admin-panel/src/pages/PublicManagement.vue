@@ -336,6 +336,119 @@
             批量导入 ({{ batchSelectedCount }})
           </el-button>
         </div>
+
+        <el-divider />
+
+        <!-- Excel导入 -->
+        <div class="import-section">
+          <h3>Excel导入</h3>
+          <p class="desc">先上传Excel文件，系统会自动识别题库信息并填充表单</p>
+
+          <!-- 第一步：上传文件 -->
+          <div class="form-row" style="margin-top: 10px;">
+            <el-upload
+              action="#"
+              :auto-upload="false"
+              :on-change="handleExcelFileChange"
+              :on-remove="handleExcelFileRemove"
+              accept=".xlsx,.xls"
+              :limit="1"
+              :file-list="excelFileList"
+            >
+              <el-button type="primary">选择Excel文件</el-button>
+            </el-upload>
+            <el-button type="info" @click="downloadExcelTemplate" style="margin-left: 10px;">下载模板</el-button>
+          </div>
+
+          <!-- 第二步：预览数据 + 自动填充的表单 -->
+          <div v-if="excelPreviewData" style="margin-top: 15px;">
+            <el-descriptions :column="3" border size="small">
+              <el-descriptions-item label="总行数">{{ excelPreviewData.totalRows }}</el-descriptions-item>
+              <el-descriptions-item label="章节数">{{ excelPreviewData.chapterCount || 0 }}</el-descriptions-item>
+              <el-descriptions-item label="包含图片">{{ excelPreviewData.hasImages ? '是' : '否' }}</el-descriptions-item>
+            </el-descriptions>
+            <div style="margin-top: 8px;">
+              <strong>类型分布：</strong>
+              <el-tag v-for="(count, type) in excelPreviewData.typeCount" :key="type" size="small" style="margin-right: 8px;">
+                {{ type }}: {{ count }}题
+              </el-tag>
+            </div>
+
+            <el-divider content-position="left">导入设置</el-divider>
+
+            <div class="form-row" style="flex-wrap: wrap; gap: 10px;">
+              <el-radio-group v-model="excelImportMode">
+                <el-radio value="existing">导入到已有题库</el-radio>
+                <el-radio value="new">创建新题库</el-radio>
+              </el-radio-group>
+            </div>
+
+            <div class="form-row" v-if="excelImportMode === 'existing'" style="margin-top: 10px;">
+              <el-select v-model="excelBookId" placeholder="选择题库" filterable style="width: 300px">
+                <el-option v-for="book in books" :key="book.id" :label="book.name || book.title" :value="book.id" />
+              </el-select>
+            </div>
+
+            <div v-if="excelImportMode === 'new'" style="margin-top: 10px;">
+              <div class="form-row" style="flex-wrap: wrap; gap: 10px;">
+                <el-input v-model="excelBookTitle" placeholder="新题库名称" style="width: 250px">
+                  <template #prepend>题库名</template>
+                </el-input>
+                <el-select v-model="excelBookType" placeholder="题库类型" style="width: 150px">
+                  <el-option label="题库" value="book" />
+                  <el-option label="试卷" value="exam" />
+                  <el-option label="知识卡" value="knowledge_card" />
+                </el-select>
+              </div>
+              <div class="form-row" style="flex-wrap: wrap; gap: 10px; margin-top: 10px;">
+                <el-input v-model="excelFirstCategory" placeholder="一级分类" style="width: 200px">
+                  <template #prepend>一级</template>
+                </el-input>
+                <el-input v-model="excelSecondCategory" placeholder="二级分类" style="width: 200px">
+                  <template #prepend>二级</template>
+                </el-input>
+                <el-input v-model="excelThirdCategory" placeholder="三级分类" style="width: 200px">
+                  <template #prepend>三级</template>
+                </el-input>
+              </div>
+              <div v-if="excelPreviewData?.bookMeta" style="margin-top: 6px; font-size: 12px; color: #909399;">
+                <span v-if="excelPreviewData.bookMeta.bookTitle">已从Excel识别：题库「{{ excelPreviewData.bookMeta.bookTitle }}」</span>
+                <span v-if="excelPreviewData.bookMeta.bookType"> 类型「{{ excelPreviewData.bookMeta.bookType }}」</span>
+                <span v-if="excelPreviewData.bookMeta.firstCategory"> 分类「{{ excelPreviewData.bookMeta.firstCategory }} → {{ excelPreviewData.bookMeta.secondCategory }} → {{ excelPreviewData.bookMeta.thirdCategory }}」</span>
+              </div>
+            </div>
+
+            <el-divider content-position="left">数据预览（前10行）</el-divider>
+            <el-table :data="excelPreviewData.preview" border stripe size="small" style="margin-top: 8px;">
+              <el-table-column prop="type" label="类型" width="70" />
+              <el-table-column prop="title" label="题目" min-width="250" show-overflow-tooltip />
+              <el-table-column prop="answer" label="答案" width="100" show-overflow-tooltip />
+            </el-table>
+          </div>
+
+          <!-- 预览加载中 -->
+          <div v-if="excelPreviewing" style="margin-top: 15px; text-align: center;">
+            <el-icon class="is-loading" style="margin-right: 5px;"><Loading /></el-icon> 正在解析Excel...
+          </div>
+
+          <div class="form-row" style="margin-top: 15px;">
+            <el-button 
+              type="success" 
+              @click="startExcelImport" 
+              :loading="excelImporting" 
+              :disabled="!excelFile || !excelPreviewData || (!excelBookId && !excelBookTitle)"
+            >
+              确认导入
+            </el-button>
+          </div>
+
+          <div v-if="excelImportResult" class="import-result" :class="excelImportResult.insertedCount > 0 ? 'success' : 'error'" style="margin-top: 15px;">
+            导入完成：共 {{ excelImportResult.totalRows }} 行，成功 {{ excelImportResult.insertedCount }} 题，跳过 {{ excelImportResult.skippedCount }} 行，图片上传 {{ excelImportResult.imagesUploaded }} 张
+            <div v-if="excelImportResult.errors?.length" style="margin-top: 5px; color: #E6A23C;">
+              <div v-for="(err, idx) in excelImportResult.errors" :key="idx">{{ err }}</div>
+            </div>
+          </div>
+        </div>
       </el-tab-pane>
     </el-tabs>
 
@@ -589,10 +702,10 @@
             @change="onBookSubjectSelectChange"
           >
             <el-option 
-              v-for="cat in bookFirstCategories" 
-              :key="cat.id" 
-              :label="cat.name" 
-              :value="cat.subject" 
+              v-for="sub in subjectOptions.slice(1)" 
+              :key="sub.value" 
+              :label="sub.label" 
+              :value="sub.value" 
             />
           </el-select>
         </el-form-item>
@@ -609,7 +722,7 @@
           <div style="display: flex; gap: 10px;">
             <el-select v-model="editingBook.first_category_id" placeholder="选择一级分类" @change="onEditBookFirstCategoryChange" clearable style="width: 320px;">
               <el-option
-                v-for="cat in bookFirstCategories"
+                v-for="cat in filteredFirstCategories"
                 :key="cat.id"
                 :label="cat.name"
                 :value="cat.id"
@@ -798,7 +911,7 @@
 import { ref, computed, onMounted } from 'vue';
 import { publicApi, adminApi } from '../api';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { Plus } from '@element-plus/icons-vue';
+import { Plus, Loading } from '@element-plus/icons-vue';
 import RichEditor from '../components/RichEditor.vue';
 
 const activeTab = ref('feedback');
@@ -875,6 +988,12 @@ const editingBook = ref({});
 const bookFirstCategories = ref([]);
 const bookSecondCategories = ref([]);
 const bookThirdCategories = ref([]);
+
+// 按科目过滤一级分类
+const filteredFirstCategories = computed(() => {
+  if (!editingBook.value.subject) return bookFirstCategories.value;
+  return bookFirstCategories.value.filter(cat => cat.subject === editingBook.value.subject);
+});
 
 // Chapter Management State
 const showChapterModal = ref(false);
@@ -1343,7 +1462,7 @@ const formatQuestionType = (type) => {
 
 // 格式化科目显示
 const formatSubject = (subject) => {
-    const map = { politics: '政治', english: '英语', math: '数学' };
+    const map = { politics: '考研政治', english: '考研英语', math: '考研数学', public: '考研专业课', med: '医学', computer: '计算机' };
     return map[subject] || subject || '未知';
 };
 
@@ -1616,19 +1735,14 @@ const onBookSubjectSelectChange = async (subject) => {
         return;
     }
     
-    // 根据科目找到对应的一级分类
-    const firstCat = bookFirstCategories.value.find(cat => cat.subject === subject);
-    if (firstCat) {
-        editingBook.value.first_category_id = firstCat.id;
-        
-        // 加载该一级分类下的二级分类
-        try {
-            const res = await publicApi.getPublicCategories({ parentId: firstCat.id });
-            bookSecondCategories.value = res.data || [];
-        } catch (e) {
-            console.error('获取二级分类失败:', e);
-            bookSecondCategories.value = [];
-        }
+    // 检查当前一级分类是否属于新科目，不属于则清空
+    const currentFirstCat = bookFirstCategories.value.find(cat => cat.id === editingBook.value.first_category_id);
+    if (!currentFirstCat || currentFirstCat.subject !== subject) {
+        editingBook.value.first_category_id = null;
+        editingBook.value.second_category_id = null;
+        editingBook.value.third_category_id = null;
+        bookSecondCategories.value = [];
+        bookThirdCategories.value = [];
     }
 };
 
@@ -2383,6 +2497,148 @@ const startBatchImport = async () => {
   
   batchImporting.value = false;
   ElMessage.success('批量导入完成');
+};
+
+// ============ Excel导入 ============
+const excelImportMode = ref('existing');
+const excelBookId = ref(null);
+const excelBookTitle = ref('');
+const excelBookType = ref('book');
+const excelFirstCategory = ref('');
+const excelSecondCategory = ref('');
+const excelThirdCategory = ref('');
+const excelFile = ref(null);
+const excelFileList = ref([]);
+const excelPreviewing = ref(false);
+const excelPreviewData = ref(null);
+const excelImporting = ref(false);
+const excelImportResult = ref(null);
+
+const handleExcelFileChange = (file) => {
+  const ext = file.name.toLowerCase();
+  if (!ext.endsWith('.xlsx') && !ext.endsWith('.xls')) {
+    ElMessage.error('只支持 .xlsx 和 .xls 格式');
+    return false;
+  }
+  excelFile.value = file.raw;
+  excelPreviewData.value = null;
+  excelImportResult.value = null;
+  excelFileList.value = [file];
+
+  // 自动预览（不await，el-upload on-change不支持async）
+  autoPreviewExcel();
+};
+
+const handleExcelFileRemove = () => {
+  excelFile.value = null;
+  excelFileList.value = [];
+  excelPreviewData.value = null;
+};
+
+const autoPreviewExcel = async () => {
+  if (!excelFile.value) return;
+  excelPreviewing.value = true;
+  try {
+    const formData = new FormData();
+    formData.append('file', excelFile.value);
+    const res = await publicApi.previewExcelImport(formData);
+    console.log('[Excel预览] 返回数据:', JSON.stringify(res).substring(0, 500));
+    if (res.code === 0) {
+      excelPreviewData.value = res.data;
+
+      // 自动从Excel元数据填充表单
+      const meta = res.data.bookMeta;
+      console.log('[Excel预览] bookMeta:', JSON.stringify(meta));
+      if (meta) {
+        if (meta.bookTitle) {
+          excelBookTitle.value = meta.bookTitle;
+        }
+        if (meta.bookType) {
+          const typeMap = { '题库': 'book', '试卷': 'exam', '知识卡': 'knowledge_card' };
+          excelBookType.value = typeMap[meta.bookType] || meta.bookType;
+        }
+        if (meta.firstCategory) {
+          excelFirstCategory.value = meta.firstCategory;
+        }
+        if (meta.secondCategory) {
+          excelSecondCategory.value = meta.secondCategory;
+        }
+        if (meta.thirdCategory) {
+          excelThirdCategory.value = meta.thirdCategory;
+        }
+
+        // 有题库标题时自动切换到"创建新题库"模式
+        if (meta.bookTitle) {
+          excelImportMode.value = 'new';
+        }
+      }
+
+      ElMessage.success(`解析成功，共 ${res.data.totalRows} 行`);
+    } else {
+      ElMessage.error(res.message || '预览失败');
+    }
+  } catch (error) {
+    ElMessage.error('解析失败: ' + (error.response?.data?.message || error.message));
+  } finally {
+    excelPreviewing.value = false;
+  }
+};
+
+const previewExcelFile = autoPreviewExcel;
+
+const startExcelImport = async () => {
+  if (excelImportMode.value === 'existing' && !excelBookId.value) {
+    ElMessage.warning('请选择目标题库');
+    return;
+  }
+  if (excelImportMode.value === 'new' && !excelBookTitle.value) {
+    ElMessage.warning('请输入新题库名称');
+    return;
+  }
+  if (!excelFile.value) {
+    ElMessage.warning('请先上传Excel文件');
+    return;
+  }
+
+  try {
+    await ElMessageBox.confirm('确认导入？', '提示', { type: 'warning' });
+  } catch { return; }
+
+  excelImporting.value = true;
+  excelImportResult.value = null;
+  try {
+    const formData = new FormData();
+    formData.append('file', excelFile.value);
+
+    if (excelImportMode.value === 'existing') {
+      formData.append('bookId', excelBookId.value);
+    } else {
+      formData.append('bookTitle', excelBookTitle.value);
+      formData.append('bookType', excelBookType.value);
+      if (excelFirstCategory.value) formData.append('firstCategory', excelFirstCategory.value);
+      if (excelSecondCategory.value) formData.append('secondCategory', excelSecondCategory.value);
+      if (excelThirdCategory.value) formData.append('thirdCategory', excelThirdCategory.value);
+    }
+
+    const res = await publicApi.importFromExcel(formData);
+    if (res.code === 0) {
+      excelImportResult.value = res.data;
+      if (res.data.insertedCount > 0) {
+        ElMessage.success(`导入成功！共 ${res.data.insertedCount} 题`);
+      }
+    } else {
+      ElMessage.error(res.message || '导入失败');
+    }
+  } catch (error) {
+    ElMessage.error('导入失败: ' + (error.response?.data?.message || error.message));
+  } finally {
+    excelImporting.value = false;
+  }
+};
+
+const downloadExcelTemplate = () => {
+  const token = localStorage.getItem('admin_token');
+  window.open(`/api/admin/question-bank/excel-template?token=${token}`, '_blank');
 };
 
 </script>

@@ -406,6 +406,16 @@ export const publicApi = {
   deletePublicCategory: (id) => service.post('/admin/question-bank/categories/delete', { id }),
   importPublicData: (data) => service.post('/question-bank/import', data),
   previewImportPublicData: (data) => service.post('/question-bank/preview-import', data),
+  importFromExcel: (formData, onProgress) => service.post('/admin/question-bank/import-excel', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 0,
+    onUploadProgress: onProgress
+  }),
+  previewExcelImport: (formData) => service.post('/admin/question-bank/preview-excel', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 0
+  }),
+  getExcelTemplateUrl: () => '/api/admin/question-bank/excel-template',
   structureBook: (data) => service.post('/question-bank/structure', data),
   getFeedbacks: (params) => service.get('/admin/question-bank/feedbacks', { params }),
   replyFeedback: (id, data) => service.post(`/admin/question-bank/feedbacks/status`, { ids: [id], ...data }),
@@ -520,6 +530,9 @@ Object.assign(adminApi, {
 
   getMembershipSettings: () => service.get('/admin/membership/settings'),
   updateMembershipSetting: (key, value) => service.put(`/admin/membership/settings/${key}`, { value }),
+
+  // 系统高级配置（仅超级管理员）
+  getSystemConfigs: () => service.get('/admin/system-configs'),
 })
 
 export { service }

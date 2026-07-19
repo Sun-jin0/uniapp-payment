@@ -185,7 +185,7 @@ import axios from 'axios'
 
 // 创建带 token 的 axios 实例
 const request = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || 'https://yizhancs.cn'
+  baseURL: import.meta.env.VITE_API_BASE_URL || '/api'
 })
 
 // 请求拦截器添加 token
@@ -286,7 +286,7 @@ const fetchCardList = async () => {
   loading.value = true
   try {
     // 使用管理员接口获取所有卡牌（包括安慰奖和奖励卡）
-    const res = await request.get('/api/cards/admin/list')
+    const res = await request.get('/cards/admin/list')
     if (res.data.code === 0) {
       // 前端分页和筛选
       let list = res.data.data || []
@@ -388,7 +388,7 @@ const handleDelete = async (row) => {
     await ElMessageBox.confirm('确定要删除该卡牌吗？', '提示', {
       type: 'warning'
     })
-    const res = await request.delete(`/api/cards/delete/${row.id}`)
+    const res = await request.delete(`/cards/delete/${row.id}`)
     if (res.data.code === 0) {
       ElMessage.success('删除成功')
       fetchCardList()
@@ -405,7 +405,7 @@ const handleDelete = async (row) => {
 const handleStatusChange = async (row, val) => {
   try {
     // 状态变更通过更新接口实现
-    const res = await request.put(`/api/cards/update/${row.id}`, { is_active: val })
+    const res = await request.put(`/cards/update/${row.id}`, { is_active: val })
     if (res.data.code === 0) {
       ElMessage.success('状态更新成功')
     } else {
@@ -425,7 +425,7 @@ const handleSubmit = async () => {
 
   submitLoading.value = true
   try {
-    const url = isEdit.value ? `/api/cards/update/${currentId.value}` : '/api/cards/create'
+    const url = isEdit.value ? `/cards/update/${currentId.value}` : '/cards/create'
     const method = isEdit.value ? 'put' : 'post'
     const res = await request[method](url, form)
     if (res.data.code === 0) {

@@ -39,15 +39,32 @@ class PublicCategory {
   }
 
   static async getOrCreate(data) {
+    // 先精确匹配（name + level + parentId + subject）
     let category = await this.findOne({
       name: data.name,
       level: data.level,
       parentId: data.parentId,
       subject: data.subject
     });
-    if (!category) {
-      category = await this.create(data);
+    if (category) return category;
+
+    // 精确匹配未找到，尝试按 name + level + parentId 查找（忽略subject）
+    // 如果找到了，更新其subject并返回
+    category = await this.findOne({
+      name: data.name,
+      level: data.level,
+      parentId: data.parentId
+    });
+    if (category) {
+      if (data.subject && category.subject !== data.subject) {
+        await pool.query('UPDATE public_categories SET subject = ? WHERE id = ?', [data.subject, category.id]);
+        category.subject = data.subject;
+      }
+      return category;
     }
+
+    // 完全不存在，创建新的
+    category = await this.create(data);
     return category;
   }
 }

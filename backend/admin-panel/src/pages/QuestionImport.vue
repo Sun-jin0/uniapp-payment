@@ -1,8 +1,152 @@
 <template>
   <div class="question-import">
     <el-tabs v-model="activeTab">
-      <!-- 批量文件导入 -->
-      <el-tab-pane label="批量文件导入" name="batch">
+      <!-- Excel导入 -->
+      <el-tab-pane label="Excel导入" name="excel">
+        <el-page-header @back="goBack" content="Excel试题导入">
+          <template #extra>
+            <el-button type="info" @click="downloadTemplate">
+              <el-icon><Download /></el-icon> 下载模板
+            </el-button>
+          </template>
+        </el-page-header>
+
+        <div class="excel-import-content mt-20">
+          <!-- 步骤1: 选择题库 -->
+          <el-card class="mb-15">
+            <template #header><span class="card-title">1. 选择目标题库</span></template>
+            <el-form :model="excelForm" label-width="100px">
+              <el-form-item label="导入方式">
+                <el-radio-group v-model="excelForm.importMode">
+                  <el-radio value="existing">导入到已有题库</el-radio>
+                  <el-radio value="new">创建新题库</el-radio>
+                </el-radio-group>
+              </el-form-item>
+
+              <template v-if="excelForm.importMode === 'existing'">
+                <el-form-item label="选择题库" required>
+                  <el-select v-model="excelForm.bookId" placeholder="请选择题库" filterable style="width: 400px">
+                    <el-option v-for="book in publicBooks" :key="book.id" :label="book.title" :value="book.id" />
+                  </el-select>
+                </el-form-item>
+              </template>
+
+              <template v-if="excelForm.importMode === 'new'">
+                <el-form-item label="题库名称" required>
+                  <el-input v-model="excelForm.bookTitle" placeholder="输入新题库名称" style="width: 400px" />
+                </el-form-item>
+                <el-form-item label="题库类型">
+                  <el-select v-model="excelForm.bookType" style="width: 200px">
+                    <el-option label="题库" value="book" />
+                    <el-option label="试卷" value="exam" />
+                    <el-option label="知识卡" value="knowledge_card" />
+                  </el-select>
+                </el-form-item>
+                <el-form-item label="一级分类">
+                  <el-input v-model="excelForm.firstCategory" placeholder="如：考研政治" style="width: 300px" />
+                </el-form-item>
+                <el-form-item label="二级分类">
+                  <el-input v-model="excelForm.secondCategory" placeholder="如：选择题" style="width: 300px" />
+                </el-form-item>
+                <el-form-item label="三级分类">
+                  <el-input v-model="excelForm.thirdCategory" placeholder="如：马原" style="width: 300px" />
+                </el-form-item>
+              </template>
+            </el-form>
+          </el-card>
+
+          <!-- 步骤2: 上传Excel -->
+          <el-card class="mb-15">
+            <template #header><span class="card-title">2. 上传Excel文件</span></template>
+            <el-upload
+              class="upload-dragger"
+              drag
+              action="#"
+              :auto-upload="false"
+              :on-change="handleExcelChange"
+              :on-remove="handleExcelRemove"
+              accept=".xlsx,.xls"
+              :limit="1"
+            >
+              <el-icon class="el-icon--upload"><upload-filled /></el-icon>
+              <div class="el-upload__text">
+                将 Excel 文件拖到此处，或 <em>点击上传</em>
+              </div>
+              <template #tip>
+                <div class="el-upload__tip">
+                  支持 .xlsx 和 .xls 格式，文件大小不超过50MB
+                </div>
+              </template>
+            </el-upload>
+
+            <div v-if="excelFile" class="mt-10">
+              <el-button type="primary" @click="previewExcel" :loading="previewing">
+                预览数据
+              </el-button>
+            </div>
+          </el-card>
+
+          <!-- 步骤3: 预览 -->
+          <el-card v-if="excelPreview" class="mb-15">
+            <template #header><span class="card-title">3. 数据预览</span></template>
+            <el-descriptions :column="2" border>
+              <el-descriptions-item label="总行数">{{ excelPreview.totalRows }}</el-descriptions-item>
+              <el-descriptions-item label="包含图片">{{ excelPreview.hasImages ? '是（将上传到OSS）' : '否' }}</el-descriptions-item>
+            </el-descriptions>
+
+            <div class="mt-10">
+              <strong>题目类型分布：</strong>
+              <el-tag v-for="(count, type) in excelPreview.typeCount" :key="type" class="mr-10 mt-5">
+                {{ type }}: {{ count }}题
+              </el-tag>
+            </div>
+
+            <el-table :data="excelPreview.preview" border stripe class="mt-10" size="small">
+              <el-table-column prop="type" label="类型" width="80" />
+              <el-table-column prop="title" label="题目" min-width="300" show-overflow-tooltip />
+              <el-table-column prop="answer" label="答案" width="80" />
+              <el-table-column prop="hasImage" label="图片" width="60" align="center">
+                <template #default="{ row }">
+                  {{ row.hasImage ? '是' : '-' }}
+                </template>
+              </el-table-column>
+            </el-table>
+
+            <div class="mt-15">
+              <el-button type="success" size="large" :loading="excelImporting" @click="startExcelImport">
+                确认导入 ({{ excelPreview.totalRows }}题)
+              </el-button>
+            </div>
+          </el-card>
+
+          <!-- 导入结果 -->
+          <el-card v-if="importResult" class="mb-15">
+            <template #header><span class="card-title">导入结果</span></template>
+            <el-result :icon="importResult.errors?.length > 0 ? 'warning' : 'success'" :title="importResult.insertedCount > 0 ? '导入完成' : '导入失败'">
+              <template #extra>
+                <el-descriptions :column="2" border>
+                  <el-descriptions-item label="总行数">{{ importResult.totalRows }}</el-descriptions-item>
+                  <el-descriptions-item label="成功导入">{{ importResult.insertedCount }}</el-descriptions-item>
+                  <el-descriptions-item label="跳过行数">{{ importResult.skippedCount }}</el-descriptions-item>
+                  <el-descriptions-item label="图片上传">{{ importResult.imagesUploaded }}张</el-descriptions-item>
+                  <el-descriptions-item label="题库ID">{{ importResult.bookId }}</el-descriptions-item>
+                </el-descriptions>
+                <div v-if="importResult.errors?.length" class="mt-10">
+                  <el-alert type="warning" :closable="false">
+                    <template #title>部分题目导入出错：</template>
+                    <ul>
+                      <li v-for="(err, idx) in importResult.errors" :key="idx">{{ err }}</li>
+                    </ul>
+                  </el-alert>
+                </div>
+              </template>
+            </el-result>
+          </el-card>
+        </div>
+      </el-tab-pane>
+
+      <!-- JSON批量导入 -->
+      <el-tab-pane label="JSON批量导入" name="batch">
         <el-page-header @back="goBack" content="试题数据导入">
           <template #extra>
             <div class="header-actions">
@@ -159,29 +303,145 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { adminApi } from '@/api'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { UploadFilled } from '@element-plus/icons-vue'
+import { UploadFilled, Download } from '@element-plus/icons-vue'
 
 const router = useRouter()
-const activeTab = ref('batch')
+const activeTab = ref('excel')
 const targetSubject = ref('med')
 
-// 批量导入
+// ============ Excel导入 ============
+const excelFile = ref(null)
+const excelForm = ref({
+  importMode: 'existing',
+  bookId: null,
+  bookTitle: '',
+  bookType: 'book',
+  firstCategory: '',
+  secondCategory: '',
+  thirdCategory: ''
+})
+const publicBooks = ref([])
+const previewing = ref(false)
+const excelPreview = ref(null)
+const excelImporting = ref(false)
+const importResult = ref(null)
+
+const handleExcelChange = (file) => {
+  const ext = file.name.toLowerCase()
+  if (!ext.endsWith('.xlsx') && !ext.endsWith('.xls')) {
+    ElMessage.error('只支持 .xlsx 和 .xls 格式')
+    return false
+  }
+  excelFile.value = file.raw
+  excelPreview.value = null
+  importResult.value = null
+}
+
+const handleExcelRemove = () => {
+  excelFile.value = null
+  excelPreview.value = null
+}
+
+const previewExcel = async () => {
+  if (!excelFile.value) {
+    ElMessage.warning('请先上传Excel文件')
+    return
+  }
+  previewing.value = true
+  try {
+    const formData = new FormData()
+    formData.append('file', excelFile.value)
+    const res = await adminApi.previewExcelImport(formData)
+    if (res.code === 0) {
+      excelPreview.value = res.data
+      ElMessage.success(`预览成功，共 ${res.data.totalRows} 行数据`)
+    } else {
+      ElMessage.error(res.message || '预览失败')
+    }
+  } catch (error) {
+    ElMessage.error('预览失败: ' + (error.response?.data?.message || error.message))
+  } finally {
+    previewing.value = false
+  }
+}
+
+const startExcelImport = async () => {
+  if (excelForm.value.importMode === 'existing' && !excelForm.value.bookId) {
+    ElMessage.warning('请选择目标题库')
+    return
+  }
+  if (excelForm.value.importMode === 'new' && !excelForm.value.bookTitle) {
+    ElMessage.warning('请输入新题库名称')
+    return
+  }
+  if (!excelFile.value) {
+    ElMessage.warning('请先上传Excel文件')
+    return
+  }
+
+  await ElMessageBox.confirm(
+    `确认导入 ${excelPreview.value?.totalRows || '?'} 题到${excelForm.value.importMode === 'existing' ? '已选题库' : '新题库'}？`,
+    '确认导入',
+    { type: 'warning' }
+  )
+
+  excelImporting.value = true
+  importResult.value = null
+  try {
+    const formData = new FormData()
+    formData.append('file', excelFile.value)
+    
+    if (excelForm.value.importMode === 'existing') {
+      formData.append('bookId', excelForm.value.bookId)
+    } else {
+      formData.append('bookTitle', excelForm.value.bookTitle)
+      formData.append('bookType', excelForm.value.bookType)
+      formData.append('subject', 'public')
+      if (excelForm.value.firstCategory) formData.append('firstCategory', excelForm.value.firstCategory)
+      if (excelForm.value.secondCategory) formData.append('secondCategory', excelForm.value.secondCategory)
+      if (excelForm.value.thirdCategory) formData.append('thirdCategory', excelForm.value.thirdCategory)
+    }
+
+    const res = await adminApi.importFromExcel(formData, (progressEvent) => {
+      // 上传进度
+    })
+
+    if (res.code === 0) {
+      importResult.value = res.data
+      if (res.data.insertedCount > 0) {
+        ElMessage.success(`导入成功！共导入 ${res.data.insertedCount} 题`)
+      }
+    } else {
+      ElMessage.error(res.message || '导入失败')
+    }
+  } catch (error) {
+    ElMessage.error('导入失败: ' + (error.response?.data?.message || error.message))
+  } finally {
+    excelImporting.value = false
+  }
+}
+
+const downloadTemplate = () => {
+  const token = localStorage.getItem('admin_token')
+  const url = `/api/admin/question-bank/excel-template?token=${token}`
+  window.open(url, '_blank')
+}
+
+const loadPublicBooks = async () => {
+  try {
+    const res = await adminApi.getPublicBooks({ pageSize: 500 })
+    publicBooks.value = res.data?.list || res.data || []
+  } catch (error) {
+    console.error('加载题库列表失败:', error)
+  }
+}
+
+// ============ JSON批量导入 ============
 const files = ref([])
 const importing = ref(false)
 const currentIndex = ref(0)
 const progress = ref(0)
 const currentFileName = ref('')
-
-// 结构化处理
-const structForm = ref({
-  subject: 'public',
-  category: '',
-  bookId: '',
-  file: null
-})
-const categories = ref([])
-const books = ref([])
-const structuring = ref(false)
 
 const selectedCount = computed(() => files.value.filter(f => f.selected).length)
 const totalFiles = computed(() => selectedCount.value)
@@ -200,7 +460,6 @@ const handleFileChange = (file) => {
     return
   }
 
-  // 简单识别文件类型
   let type = 'unknown'
   const name = file.name.toLowerCase()
   if (name.includes('question')) type = 'questions'
@@ -220,52 +479,28 @@ const handleFileChange = (file) => {
 }
 
 const getFileTypeTag = (type) => {
-  const map = {
-    questions: 'primary',
-    answers: 'success',
-    book: 'warning',
-    structure: 'info',
-    unknown: ''
-  }
+  const map = { questions: 'primary', answers: 'success', book: 'warning', structure: 'info', unknown: '' }
   return map[type] || ''
 }
 
 const getFileTypeText = (type) => {
-  const map = {
-    questions: '题目数据',
-    answers: '答案数据',
-    book: '书籍信息',
-    structure: '章节结构',
-    unknown: '未知'
-  }
+  const map = { questions: '题目数据', answers: '答案数据', book: '书籍信息', structure: '章节结构', unknown: '未知' }
   return map[type] || '未知'
 }
 
 const getStatusTagType = (status) => {
-  const map = {
-    pending: 'info',
-    processing: 'warning',
-    success: 'success',
-    error: 'danger'
-  }
+  const map = { pending: 'info', processing: 'warning', success: 'success', error: 'danger' }
   return map[status] || 'info'
 }
 
 const getStatusText = (status, errorMsg) => {
-  const map = {
-    pending: '等待导入',
-    processing: '正在导入...',
-    success: '导入成功',
-    error: errorMsg || '导入失败'
-  }
+  const map = { pending: '等待导入', processing: '正在导入...', success: '导入成功', error: errorMsg || '导入失败' }
   return map[status] || '未知'
 }
 
 const toggleSelectAll = (val) => {
   files.value.forEach(f => {
-    if (f.status !== 'success' && f.status !== 'processing') {
-      f.selected = val
-    }
+    if (f.status !== 'success' && f.status !== 'processing') f.selected = val
   })
 }
 
@@ -320,7 +555,17 @@ const importSelected = async () => {
   ElMessage.success('批量导入完成')
 }
 
-// 结构化逻辑
+// ============ 结构化逻辑 ============
+const structForm = ref({
+  subject: 'public',
+  category: '',
+  bookId: '',
+  file: null
+})
+const categories = ref([])
+const books = ref([])
+const structuring = ref(false)
+
 const handleStructSubjectChange = async () => {
   structForm.value.category = ''
   structForm.value.bookId = ''
@@ -376,6 +621,7 @@ const startStructuring = async () => {
 
 onMounted(() => {
   loadCategories()
+  loadPublicBooks()
 })
 </script>
 
@@ -398,8 +644,11 @@ onMounted(() => {
   font-weight: bold;
 }
 .mt-20 { margin-top: 20px; }
+.mt-15 { margin-top: 15px; }
 .mt-10 { margin-top: 10px; }
+.mt-5 { margin-top: 5px; }
 .mr-10 { margin-right: 10px; }
+.mb-15 { margin-bottom: 15px; }
 .progress-content {
   text-align: center;
   padding: 20px 0;
@@ -412,5 +661,13 @@ onMounted(() => {
 .structure-container {
   display: flex;
   justify-content: center;
+}
+.card-title {
+  font-weight: bold;
+  font-size: 15px;
+}
+.excel-import-content {
+  max-width: 900px;
+  margin: 0 auto;
 }
 </style>
