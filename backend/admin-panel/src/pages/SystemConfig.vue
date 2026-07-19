@@ -91,12 +91,40 @@
               <el-input v-model="wxPayConfig.wx_pay_cert_serial_no" placeholder="商户API证书序列号" />
             </el-form-item>
 
-            <el-form-item label="证书路径 (Cert)">
-              <el-input v-model="wxPayConfig.wx_pay_cert_path" placeholder="例如：certs/apiclient_cert.pem" />
+            <el-form-item label="证书文件 (Cert)">
+              <div style="display: flex; align-items: center; gap: 10px; width: 100%;">
+                <el-input v-model="wxPayConfig.wx_pay_cert_path" placeholder="上传后自动填充" readonly style="flex: 1;" />
+                <el-upload
+                  :auto-upload="true"
+                  :show-file-list="false"
+                  :before-upload="(file) => beforeCertUpload(file, 'cert')"
+                  :http-request="(opts) => uploadCertFile(opts, 'wx_pay_cert_path', 'apiclient_cert.pem')"
+                  accept=".pem"
+                >
+                  <el-button type="primary" size="small">上传证书</el-button>
+                </el-upload>
+              </div>
+              <div class="cert-tip" v-if="wxPayConfig.wx_pay_cert_path">
+                <el-tag size="small" type="success">已上传</el-tag>
+              </div>
             </el-form-item>
 
-            <el-form-item label="私钥路径 (Key)">
-              <el-input v-model="wxPayConfig.wx_pay_key_path" placeholder="例如：certs/apiclient_key.pem" />
+            <el-form-item label="私钥文件 (Key)">
+              <div style="display: flex; align-items: center; gap: 10px; width: 100%;">
+                <el-input v-model="wxPayConfig.wx_pay_key_path" placeholder="上传后自动填充" readonly style="flex: 1;" />
+                <el-upload
+                  :auto-upload="true"
+                  :show-file-list="false"
+                  :before-upload="(file) => beforeCertUpload(file, 'key')"
+                  :http-request="(opts) => uploadCertFile(opts, 'wx_pay_key_path', 'apiclient_key.pem')"
+                  accept=".pem"
+                >
+                  <el-button type="primary" size="small">上传私钥</el-button>
+                </el-upload>
+              </div>
+              <div class="cert-tip" v-if="wxPayConfig.wx_pay_key_path">
+                <el-tag size="small" type="success">已上传</el-tag>
+              </div>
             </el-form-item>
 
             <el-form-item>
@@ -209,7 +237,7 @@ const saveOssConfig = async () => {
       oss_custom_domain: '阿里云 OSS 自定义域名'
     }
     for (const [key, value] of Object.entries(ossConfig.value)) {
-      await adminApi.saveConfigs({ key, value, description: descriptions[key] || key })
+      await adminApi.saveSystemConfig({ key, value, description: descriptions[key] || key })
     }
     ElMessage.success('OSS 配置保存成功')
   } catch (error) {
@@ -233,7 +261,7 @@ const saveWxPayConfig = async () => {
       wx_pay_key_path: '微信支付私钥路径'
     }
     for (const [key, value] of Object.entries(wxPayConfig.value)) {
-      await adminApi.saveConfigs({ key, value, description: descriptions[key] || key })
+      await adminApi.saveSystemConfig({ key, value, description: descriptions[key] || key })
     }
     ElMessage.success('微信支付配置保存成功')
   } catch (error) {
@@ -251,7 +279,7 @@ const saveOtherConfig = async () => {
       frontend_url: '前端 URL 地址'
     }
     for (const [key, value] of Object.entries(otherConfig.value)) {
-      await adminApi.saveConfigs({ key, value, description: descriptions[key] || key })
+      await adminApi.saveSystemConfig({ key, value, description: descriptions[key] || key })
     }
     ElMessage.success('配置保存成功')
   } catch (error) {
@@ -259,6 +287,46 @@ const saveOtherConfig = async () => {
     ElMessage.error('保存失败')
   } finally {
     saving.value = false
+  }
+}
+
+const certUploading = ref({ cert: false, key: false })
+
+const beforeCertUpload = (file, type) => {
+  if (!file.name.endsWith('.pem')) {
+    ElMessage.warning('请选择 .pem 格式的证书文件')
+    return false
+  }
+  return true
+}
+
+const uploadCertFile = async (options, configKey, filename) => {
+  const type = configKey === 'wx_pay_cert_path' ? 'cert' : 'key'
+  certUploading.value[type] = true
+  try {
+    const formData = new FormData()
+    formData.append('file', options.file)
+    formData.append('filename', filename)
+    formData.append('configKey', configKey)
+
+    const res = await adminApi.uploadCert(formData)
+    console.log('[uploadCert] 响应:', res)
+    if (res && res.code === 0) {
+      ElMessage.success(type === 'cert' ? '证书上传成功' : '私钥上传成功')
+      // 自动填充路径
+      if (configKey === 'wx_pay_cert_path') {
+        wxPayConfig.value.wx_pay_cert_path = res.data.path
+      } else {
+        wxPayConfig.value.wx_pay_key_path = res.data.path
+      }
+    } else {
+      ElMessage.error(res?.message || '上传失败')
+    }
+  } catch (error) {
+    console.error('Upload cert error:', error)
+    ElMessage.error('证书上传失败')
+  } finally {
+    certUploading.value[type] = false
   }
 }
 
@@ -296,5 +364,9 @@ onMounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+}
+
+.cert-tip {
+  margin-top: 4px;
 }
 </style>

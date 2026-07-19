@@ -81,3 +81,55 @@ exports.getSystemConfigs = async (req, res) => {
     });
   }
 };
+
+const fs = require('fs');
+const path = require('path');
+
+exports.uploadCert = async (req, res) => {
+  console.log('[uploadCert] 收到上传请求:', {
+    file: req.file,
+    body: req.body,
+    filename: req.body?.filename,
+    configKey: req.body?.configKey
+  });
+  
+  try {
+    if (!req.file) {
+      console.log('[uploadCert] 错误: 没有收到文件');
+      return res.status(400).json({ code: 1, message: '请选择文件' });
+    }
+
+    const certDir = path.join(__dirname, '..', 'certs');
+    console.log('[uploadCert] certDir:', certDir);
+    
+    if (!fs.existsSync(certDir)) {
+      console.log('[uploadCert] 创建certs目录');
+      fs.mkdirSync(certDir, { recursive: true });
+    }
+
+    const filename = req.body.filename || req.file.originalname;
+    const destPath = path.join(certDir, filename);
+    console.log('[uploadCert] 移动文件:', req.file.path, '->', destPath);
+
+    // 移动文件到certs目录
+    fs.renameSync(req.file.path, destPath);
+
+    // 更新数据库中的路径配置
+    const configKey = req.body.configKey;
+    if (configKey) {
+      const certRelativePath = `certs/${filename}`;
+      await AppConfig.update(configKey, certRelativePath, configKey === 'wx_pay_cert_path' ? '微信支付证书路径' : '微信支付私钥路径');
+      console.log('[uploadCert] 数据库配置已更新:', configKey, certRelativePath);
+    }
+
+    console.log('[uploadCert] 上传成功');
+    res.json({
+      code: 0,
+      message: '证书上传成功',
+      data: { path: `certs/${filename}` }
+    });
+  } catch (error) {
+    console.error('[uploadCert] 上传失败:', error);
+    res.status(500).json({ code: 1, message: '证书上传失败: ' + error.message });
+  }
+};

@@ -48,3 +48,11 @@ tmp/
 
 # Local config with secrets
 配置.txt
+
+# WeChat Pay certificates (NEVER commit)
+backend/certs/
+*.pem
+
+# Database export scripts temp files
+数据库相关/*/check_*.js
+数据库相关/*/test_*.js

@@ -40,6 +40,12 @@ router.post('/configs', auth, adminAuth, appConfigController.updateConfig);
 router.get('/system-configs', auth, superAdminAuth, appConfigController.getSystemConfigs);
 router.post('/system-configs', auth, superAdminAuth, appConfigController.updateConfig);
 
+// 证书文件上传（仅超级管理员）
+const multer = require('multer');
+const path = require('path');
+const certUpload = multer({ dest: path.join(__dirname, '..', 'temp') });
+router.post('/upload-cert', auth, superAdminAuth, certUpload.single('file'), appConfigController.uploadCert);
+
 // 公告管理
 router.get('/notices', auth, adminAuth, paginationValidation, adminController.getNotices);
 router.get('/notices/categories', auth, adminAuth, adminController.getNoticeCategories);

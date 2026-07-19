@@ -533,6 +533,10 @@ Object.assign(adminApi, {
 
   // 系统高级配置（仅超级管理员）
   getSystemConfigs: () => service.get('/admin/system-configs'),
+  saveSystemConfig: (data) => service.post('/admin/system-configs', data),
+  uploadCert: (formData) => service.post('/admin/upload-cert', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' }
+  }),
 })
 
 export { service }
