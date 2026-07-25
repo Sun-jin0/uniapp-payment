@@ -12,15 +12,12 @@ const showMemberModal = ref(false);
 const memberSubjectKey = ref('computer');
 const memberPriceInfo = ref(null);
 
-const closeMemberModal = () => { showMemberModal.value = false; };
+const closeMemberModal = () => {
+  showMemberModal.value = false;
+};
 const onMemberSubscribeSuccess = () => { isMember.value = true; showMemberModal.value = false; };
 const onMemberLoginRequired = () => {
   showMemberModal.value = false;
-  uni.showModal({
-    title: '提示', content: '请先登录后再开通会员',
-    confirmText: '去登录',
-    success: (res) => { if (res.confirm) uni.navigateTo({ url: '/pages/login/login' }); }
-  });
 };
 
 const statusBarHeight = ref(0);
@@ -235,20 +232,27 @@ const selectOption = (question, optionKey) => {
 
 const onSwiperChange = (e) => {
   const newIndex = e.detail.current;
+
+  // 会员检查：先检查再修改状态
+  if (newIndex >= FREE_LIMIT && !isMember.value) {
+    const result = checkAccess('computer', newIndex);
+    if (result.showPrompt && !result.canAccess) {
+      // swiper已经滑动到新位置，需要强制回弹
+      memberPriceInfo.value = result.subjectInfo;
+      showMemberModal.value = true;
+      // 不更新currentIndex，强制swiper回弹到旧位置
+      nextTick(() => {
+        currentIndex.value = currentIndex.value;
+      });
+      return; // 无权限时中断
+    }
+  }
+
   currentIndex.value = newIndex;
   scrollTop.value = oldScrollTop.value;
   nextTick(() => {
     scrollTop.value = 0;
   });
-
-  // 会员检查：第20题及以后需要检查会员状态
-  if (newIndex >= FREE_LIMIT && !isMember.value) {
-    const result = checkAccess('computer', newIndex);
-    if (result.showPrompt && !result.canAccess) {
-      memberPriceInfo.value = result.subjectInfo;
-      showMemberModal.value = true;
-    }
-  }
 
   // 记录做题次数
   recordQuestionView('computer');
@@ -257,16 +261,18 @@ const onSwiperChange = (e) => {
 const prevQuestion = () => {
   if (currentIndex.value > 0) {
     const newIndex = currentIndex.value - 1;
-    currentIndex.value = newIndex;
 
-    // 会员检查：第20题及以后需要检查会员状态
+    // 会员检查：先检查再修改状态
     if (newIndex >= FREE_LIMIT && !isMember.value) {
       const result = checkAccess('computer', newIndex);
       if (result.showPrompt && !result.canAccess) {
         memberPriceInfo.value = result.subjectInfo;
         showMemberModal.value = true;
+        return; // 无权限时中断
       }
     }
+
+    currentIndex.value = newIndex;
 
     // 记录做题次数
     recordQuestionView('computer');
@@ -276,16 +282,18 @@ const prevQuestion = () => {
 const nextQuestion = () => {
   if (currentIndex.value < questions.value.length - 1) {
     const newIndex = currentIndex.value + 1;
-    currentIndex.value = newIndex;
 
-    // 会员检查：第20题及以后需要检查会员状态
+    // 会员检查：先检查再修改状态
     if (newIndex >= FREE_LIMIT && !isMember.value) {
       const result = checkAccess('computer', newIndex);
       if (result.showPrompt && !result.canAccess) {
         memberPriceInfo.value = result.subjectInfo;
         showMemberModal.value = true;
+        return; // 无权限时中断
       }
     }
+
+    currentIndex.value = newIndex;
 
     // 记录做题次数
     recordQuestionView('computer');
@@ -293,17 +301,18 @@ const nextQuestion = () => {
 };
 
 const jumpToQuestion = (index) => {
-  currentIndex.value = index;
-  showAnswerSheet.value = false;
-
-  // 会员检查：第20题及以后需要检查会员状态
+  // 会员检查：先检查再修改状态
   if (index >= FREE_LIMIT && !isMember.value) {
     const result = checkAccess('computer', index);
     if (result.showPrompt && !result.canAccess) {
       memberPriceInfo.value = result.subjectInfo;
       showMemberModal.value = true;
+      return; // 无权限时中断
     }
   }
+
+  currentIndex.value = index;
+  showAnswerSheet.value = false;
 
   // 记录做题次数
   recordQuestionView('computer');

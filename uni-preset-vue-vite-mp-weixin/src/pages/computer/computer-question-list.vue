@@ -28,19 +28,6 @@ const completedQuestionIds = ref(new Set());
 const lastQuestionId = ref(null);
 const scrollIntoId = ref('');
 
-// 原生模板广告事件监听
-const adLoad = () => {
-  console.log('原生模板广告加载成功');
-};
-
-const adError = (err) => {
-  console.error('原生模板广告加载失败', err);
-};
-
-const adClose = () => {
-  console.log('原生模板广告关闭');
-};
-
 // 虚拟滚动配置
 const ITEM_HEIGHT = 180; // 每个题目卡片预估高度(rpx)
 const BUFFER_SIZE = 1; // 上下缓冲区域题目数量（只缓冲1个，总共显示3个）
@@ -531,17 +518,7 @@ const goBack = () => {
                 <view class="question-stem" v-html="question.stem"></view>
               </view>
             </view>
-            <!-- 每20题显示一个广告 -->
-            <!-- #ifdef MP-WEIXIN -->
-            <view v-if="(index + 1) % 20 === 0" class="ad-container">
-              <ad-custom 
-                unit-id="adunit-f1d0e339a07022e6" 
-                @load="adLoad" 
-                @error="adError" 
-                @close="adClose"
-              ></ad-custom>
-            </view>
-            <!-- #endif -->
+
           </template>
         </view>
       </view>
@@ -550,14 +527,6 @@ const goBack = () => {
 </template>
 
 <style scoped lang="scss">
-/* 原生模板广告容器 */
-.ad-container {
-  margin: 20rpx 24rpx;
-  background: #fff;
-  border-radius: 16rpx;
-  overflow: hidden;
-}
-
 .container {
   min-height: 100vh;
   background-color: #f8f9fa;

@@ -36,9 +36,6 @@
           >
             {{ isDrawing ? '抽取中...' : (canDraw ? '开始抽取' : '次数不足') }}
           </button>
-          <button class="add-count-btn-small" @tap="handleAddCount" :disabled="isAddingCount">
-            {{ isAddingCount ? '获取中' : '获取次数' }}
-          </button>
         </view>
 
         <text class="tip-text">{{ canDraw ? `剩余${remainingDraws}次` : '请先获取次数' }}</text>
@@ -55,18 +52,6 @@
         <button class="detail-btn" @tap="showDetailModal = true">查看我的数据</button>
       </view>
     </view>
-
-    <!-- 原生模板广告2 -->
-    <!-- #ifdef MP-WEIXIN -->
-    <view class="ad-container">
-      <ad-custom 
-        unit-id="adunit-2960f0cf4755f417" 
-        @load="adLoad" 
-        @error="adError" 
-        @close="adClose"
-      ></ad-custom>
-    </view>
-    <!-- #endif -->
 
     <!-- 卡片详情弹窗 -->
     <view class="modal" v-if="showModal" @tap="closeModal">
@@ -144,18 +129,6 @@
       </view>
     </view>
 
-    <!-- 原生模板广告1 -->
-    <!-- #ifdef MP-WEIXIN -->
-    <view class="ad-container">
-      <ad-custom 
-        unit-id="adunit-2960f0cf4755f417" 
-        @load="adLoad" 
-        @error="adError" 
-        @close="adClose"
-      ></ad-custom>
-    </view>
-    <!-- #endif -->
-
     <!-- 名师名言 -->
     <view class="quote-box" v-if="todayQuote">
       <text class="quote-label">💡 名师口头禅</text>
@@ -175,22 +148,6 @@ import { ref, computed, onMounted, getCurrentInstance } from 'vue';
 
 const instance = getCurrentInstance();
 
-// 原生模板广告事件监听
-const adLoad = () => {
-  console.log('原生模板广告加载成功');
-};
-
-const adError = (err) => {
-  console.error('原生模板广告加载失败', err);
-};
-
-const adClose = () => {
-  console.log('原生模板广告关闭');
-};
-
-// 激励视频广告实例
-let rewardedVideoAd = null;
-
 // 状态
 const isDrawing = ref(false);
 const showResult = ref(false);
@@ -199,7 +156,6 @@ const todayFortune = ref('');
 const drawnCard = ref(null);
 const myCards = ref([]);
 const remainingDraws = ref(0);
-const isAddingCount = ref(false);
 const showAnimation = ref(false);
 const allCards = ref([]);
 const showModal = ref(false);
@@ -289,90 +245,6 @@ const loadRemainingDraws = async () => {
   } catch (error) {
     console.error('加载剩余次数失败:', error);
   }
-};
-
-// 初始化激励视频广告
-const initRewardedVideoAd = () => {
-  if (wx.createRewardedVideoAd) {
-    rewardedVideoAd = wx.createRewardedVideoAd({
-      adUnitId: 'adunit-87b769e2258374d7'
-    });
-
-    rewardedVideoAd.onLoad(() => {
-      console.log('激励视频广告加载成功');
-    });
-
-    rewardedVideoAd.onError((err) => {
-      console.error('激励视频广告加载失败', err);
-      isAddingCount.value = false;
-      uni.showToast({ title: '广告加载失败，请重试', icon: 'none' });
-    });
-
-    rewardedVideoAd.onClose((res) => {
-      console.log('广告关闭回调', res);
-      // 用户点击了【关闭广告】按钮
-      if (res && res.isEnded) {
-        // 正常播放结束，下发奖励
-        console.log('广告完整播放，开始增加次数');
-        addDrawCountByAd();
-      } else {
-        // 播放中途退出，不下发奖励
-        console.log('广告未完整播放，不增加次数');
-        isAddingCount.value = false;
-        uni.showToast({ title: '需要完整观看视频才能获得次数', icon: 'none' });
-      }
-    });
-  }
-};
-
-// 通过广告获取次数
-const addDrawCountByAd = async () => {
-  console.log('调用addDrawCount接口（通过广告）');
-  try {
-    const res = await instance.appContext.config.globalProperties.$api.cardApi.addDrawCount({ source: 'ad' });
-    console.log('addDrawCount接口返回', res);
-    if (res.code === 0) {
-      remainingDraws.value = res.data.remaining;
-      checkCanDraw();
-      uni.showToast({
-        title: res.data.message || '获得1次抽卡机会',
-        icon: 'success'
-      });
-    } else {
-      uni.showToast({ title: res.message || '获取失败', icon: 'none' });
-    }
-  } catch (error) {
-    console.error('addDrawCount接口错误', error);
-    uni.showToast({ title: '获取失败', icon: 'none' });
-  } finally {
-    isAddingCount.value = false;
-  }
-};
-
-// 获取次数（观看激励视频）
-const handleAddCount = async () => {
-  if (isAddingCount.value) return;
-
-  isAddingCount.value = true;
-
-  // 检查广告是否初始化
-  if (!rewardedVideoAd) {
-    uni.showToast({ title: '广告未准备好，请重试', icon: 'none' });
-    isAddingCount.value = false;
-    return;
-  }
-
-  // 显示激励视频广告
-  rewardedVideoAd.show().catch(() => {
-    // 失败重试
-    rewardedVideoAd.load()
-      .then(() => rewardedVideoAd.show())
-      .catch(err => {
-        console.error('激励视频广告显示失败', err);
-        isAddingCount.value = false;
-        uni.showToast({ title: '广告显示失败，请重试', icon: 'none' });
-      });
-  });
 };
 
 // 加载我的卡片
@@ -552,9 +424,6 @@ const generateQuote = () => {
 };
 
 onMounted(async () => {
-  // 初始化激励视频广告
-  initRewardedVideoAd();
-
   generateFortune();
   generateQuote();
   loadCards();
@@ -567,14 +436,6 @@ onMounted(async () => {
 </script>
 
 <style lang="scss" scoped>
-/* 原生模板广告容器 */
-.ad-container {
-  margin: 20rpx 0;
-  background: #fff;
-  border-radius: 16rpx;
-  overflow: hidden;
-}
-
 .container {
   min-height: 100vh;
   background-image: url('https://s3.hi168.com/hi168-26998-7111ilq6/uploads/1775023040746-ex79fg.png');
@@ -619,20 +480,6 @@ onMounted(async () => {
   color: #e74c3c;
   font-weight: 600;
   display: block;
-}
-
-.add-count-btn {
-  background: linear-gradient(135deg, #e53935, #ff6b6b);
-  color: #fff;
-  font-size: 28rpx;
-  padding: 20rpx 40rpx;
-  border-radius: 30rpx;
-  border: none;
-  line-height: 1.5;
-}
-
-.add-count-btn[disabled] {
-  background: #95a5a6;
 }
 
 // 运势
@@ -886,19 +733,6 @@ onMounted(async () => {
   color: #e53935;
   font-weight: 600;
   margin: 0 6rpx;
-}
-
-.add-count-btn-small {
-  flex: 0 0 auto;
-  height: 80rpx;
-  line-height: 80rpx;
-  background: linear-gradient(135deg, #e53935, #ff6b6b);
-  color: #fff;
-  font-size: 24rpx;
-  border-radius: 12rpx;
-  padding: 0 12rpx;
-  white-space: nowrap;
-  min-width: 120rpx;
 }
 
 .draw-btn {

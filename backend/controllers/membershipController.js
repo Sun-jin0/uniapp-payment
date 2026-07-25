@@ -1,8 +1,11 @@
 const Membership = require('../models/Membership');
 const Order = require('../models/Order');
 const User = require('../models/User');
+const pool = require('../config/mysql');
 const { successResponse, errorResponse } = require('../utils/response');
 const wechatPay = require('../utils/wechatPay');
+const virtualPay = require('../utils/wechatVirtualPay');
+const axios = require('axios');
 
 /**
  * 用户端会员接口
@@ -204,6 +207,88 @@ const createPayment = async (req, res) => {
   }
 };
 
+// 创建虚拟支付签名参数（wx.requestVirtualPayment 所需）
+// 参考: https://developers.weixin.qq.com/miniprogram/dev/platform-capabilities/business-capabilities/virtual-payment.html
+const virtualPaySign = async (req, res) => {
+  try {
+    const userId = req.userId;
+    const { orderNo, code } = req.body;
+
+    if (!orderNo || !code) {
+      return res.status(400).json(errorResponse('缺少必要参数 orderNo 或 code'));
+    }
+
+    // 1. 验证订单
+    const order = await Order.getOrderByNo(orderNo);
+    if (!order) {
+      return res.status(404).json(errorResponse('订单不存在'));
+    }
+    if (order.user_id !== userId) {
+      return res.status(403).json(errorResponse('无权操作此订单'));
+    }
+    if (order.status !== 'pending') {
+      return res.status(400).json(errorResponse('订单状态不正确'));
+    }
+
+    // 2. 获取最新 session_key（通过前端传来的 code 调用微信API）
+    const wxRes = await axios.get('https://api.weixin.qq.com/sns/jscode2session', {
+      params: {
+        appid: process.env.WX_APP_ID,
+        secret: process.env.WX_APP_SECRET,
+        js_code: code,
+        grant_type: 'authorization_code'
+      }
+    });
+
+    const { session_key, errcode: wxErrcode, errmsg: wxErrmsg } = wxRes.data;
+    if (wxErrcode || !session_key) {
+      console.error('[virtualPaySign] 获取session_key失败:', wxErrcode, wxErrmsg);
+      return res.status(400).json(errorResponse('获取session_key失败，请重新登录后重试'));
+    }
+
+    // 3. 更新用户 session_key
+    await pool.query('UPDATE users SET session_key = ? WHERE id = ?', [session_key, userId]);
+
+    // 4. 获取会员卡的 productId
+    const cardType = await Membership.getCardTypeById(order.card_type_id);
+    if (!cardType) {
+      return res.status(400).json(errorResponse('会员卡类型不存在'));
+    }
+
+    // 5. 检查虚拟支付配置 —— 未配置时返回错误
+    const virtualPayConfigured = await virtualPay.isConfigured();
+    if (!virtualPayConfigured || !cardType.product_id) {
+      console.log(`[virtualPaySign] 虚拟支付未配置或productId缺失 (offerId配置: ${virtualPayConfigured}, productId: ${cardType.product_id || '未配置'})`);
+      return res.status(400).json(errorResponse('虚拟支付未配置，请在后台配置虚拟支付参数和会员卡productId'));
+    }
+
+    // 6. 生成虚拟支付参数
+    const goodsPrice = Math.round(order.final_price * 100); // 元转分
+    const payParams = await virtualPay.generateVirtualPayParams({
+      orderNo: order.order_no,
+      productId: cardType.product_id,
+      goodsPrice,
+      buyQuantity: 1,
+      attach: order.order_no
+    }, session_key);
+
+    // 7. 标记订单为虚拟支付类型
+    try {
+      await pool.query('ALTER TABLE membership_orders ADD COLUMN payment_type VARCHAR(20) DEFAULT "jsapi" COMMENT "支付类型: jsapi/virtual" AFTER payment_method');
+    } catch (e) {
+      // 字段已存在则忽略
+    }
+    await pool.query('UPDATE membership_orders SET payment_type = ? WHERE id = ?', ['virtual', order.id]);
+
+    console.log(`[virtualPaySign] 签名生成成功: orderNo=${orderNo}, productId=${cardType.product_id}, goodsPrice=${goodsPrice}分`);
+
+    res.json(successResponse(payParams, '虚拟支付参数生成成功'));
+  } catch (error) {
+    console.error('[virtualPaySign] error:', error);
+    res.status(500).json(errorResponse(error.message || '虚拟支付签名生成失败'));
+  }
+};
+
 // 支付通知回调（微信支付异步通知）
 // 参考: https://pay.weixin.qq.com/doc/v3/merchant/4012365342
 const paymentNotify = async (req, res) => {
@@ -246,38 +331,6 @@ const paymentNotify = async (req, res) => {
   }
 };
 
-// 模拟支付订单（保留用于测试）
-const payOrder = async (req, res) => {
-  try {
-    const userId = req.userId;
-    const { orderNo } = req.params;
-    const { paymentMethod = 'mock' } = req.body;
-
-    const order = await Order.getOrderByNo(orderNo);
-    if (!order) {
-      return res.status(404).json(errorResponse('订单不存在'));
-    }
-    if (order.user_id !== userId) {
-      return res.status(403).json(errorResponse('无权操作此订单'));
-    }
-    if (order.status !== 'pending') {
-      return res.status(400).json(errorResponse('订单状态不正确'));
-    }
-
-    await Order.payOrder(order.id, paymentMethod);
-    const activateResult = await Order.activateMembership(order.id);
-
-    res.json(successResponse({
-      orderNo,
-      status: 'active',
-      membershipEnd: activateResult.membershipEnd
-    }, '支付成功，会员已开通'));
-  } catch (error) {
-    console.error('payOrder error:', error);
-    res.status(500).json(errorResponse(error.message || '支付失败'));
-  }
-};
-
 // 取消订单
 const cancelOrder = async (req, res) => {
   try {
@@ -310,7 +363,7 @@ const cancelOrder = async (req, res) => {
   }
 };
 
-// 申请退款
+// 申请退款（用户端）— 提交退款申请，需管理员审核
 const refundOrder = async (req, res) => {
   try {
     const userId = req.userId;
@@ -326,10 +379,10 @@ const refundOrder = async (req, res) => {
     }
 
     await Order.refundOrder(order.id, reason || '用户申请退款');
-    res.json(successResponse(null, '退款申请已提交'));
+    res.json(successResponse(null, '退款申请已提交，请等待管理员审核'));
   } catch (error) {
     console.error('refundOrder error:', error);
-    res.status(500).json(errorResponse(error.message || '退款失败'));
+    res.status(400).json(errorResponse(error.message || '退款申请失败'));
   }
 };
 
@@ -375,14 +428,15 @@ const activateByCode = async (req, res) => {
     const { code } = req.body;
 
     if (!code) {
-      return res.status(400).json(errorResponse('请输入激活码'));
+      return res.json(errorResponse('请输入激活码'));
     }
 
     const result = await Membership.activateByCode(userId, code);
     res.json(successResponse(result, '激活成功'));
   } catch (error) {
     console.error('activateByCode error:', error);
-    res.status(400).json(errorResponse(error.message || '激活失败'));
+    // 业务错误返回200+错误消息，而不是400状态码
+    res.json(errorResponse(error.message || '激活失败'));
   }
 };
 
@@ -415,11 +469,16 @@ const adminGetCardTypes = async (req, res) => {
 const adminCreateCardType = async (req, res) => {
   try {
     const cardData = req.body;
+    if (!cardData.card_key || !cardData.display_name) {
+      return res.status(400).json(errorResponse('缺少必要参数（card_key、display_name）'));
+    }
+    cardData.price = Number(cardData.price) || 0;
+    cardData.original_price = Number(cardData.original_price) || 0;
     const result = await Membership.createCardType(cardData);
-    res.json(successResponse(result, '会员卡类型创建成功'));
+    res.json(successResponse({ id: result }, '会员卡类型创建成功'));
   } catch (error) {
     console.error('adminCreateCardType error:', error);
-    res.status(500).json(errorResponse('服务器错误'));
+    res.status(400).json(errorResponse(error.message || '创建失败'));
   }
 };
 
@@ -428,6 +487,16 @@ const adminUpdateCardType = async (req, res) => {
   try {
     const { id } = req.params;
     const cardData = req.body;
+    // 清理NaN值
+    if (cardData.price !== undefined && (Number.isNaN(Number(cardData.price)) || cardData.price === null)) {
+      return res.status(400).json(errorResponse('价格无效'));
+    }
+    if (cardData.original_price !== undefined && (Number.isNaN(Number(cardData.original_price)) || cardData.original_price === null)) {
+      return res.status(400).json(errorResponse('原价无效'));
+    }
+    if (cardData.duration_days !== undefined && cardData.duration_days !== null && Number.isNaN(Number(cardData.duration_days))) {
+      return res.status(400).json(errorResponse('有效期天数无效'));
+    }
     const result = await Membership.updateCardType(id, cardData);
     res.json(successResponse(result, '会员卡类型更新成功'));
   } catch (error) {
@@ -464,11 +533,19 @@ const adminGetDiscounts = async (req, res) => {
 const adminCreateDiscount = async (req, res) => {
   try {
     const discountData = req.body;
+    if (!discountData.code || !discountData.name || !discountData.discount_type) {
+      return res.status(400).json(errorResponse('缺少必要参数（code、name、discount_type）'));
+    }
+    if (discountData.discount_value === undefined || discountData.discount_value === null || Number.isNaN(Number(discountData.discount_value))) {
+      return res.status(400).json(errorResponse('折扣值无效'));
+    }
+    discountData.discount_value = Number(discountData.discount_value);
+    discountData.min_amount = Number(discountData.min_amount) || 0;
     const result = await Membership.createDiscountCode(discountData);
-    res.json(successResponse(result, '折扣码创建成功'));
+    res.json(successResponse({ id: result }, '折扣码创建成功'));
   } catch (error) {
     console.error('adminCreateDiscount error:', error);
-    res.status(500).json(errorResponse('服务器错误'));
+    res.status(400).json(errorResponse(error.message || '创建折扣码失败'));
   }
 };
 
@@ -513,7 +590,14 @@ const adminGetDiscountUsage = async (req, res) => {
 const adminGetSettings = async (req, res) => {
   try {
     const settings = await Membership.getSettings();
-    res.json(successResponse(settings));
+    // 将数组格式 [{setting_key, setting_value}] 转为对象格式 {key: value}
+    const settingsObj = {};
+    if (Array.isArray(settings)) {
+      settings.forEach(item => {
+        settingsObj[item.setting_key] = item.setting_value;
+      });
+    }
+    res.json(successResponse(settingsObj));
   } catch (error) {
     console.error('adminGetSettings error:', error);
     res.status(500).json(errorResponse('服务器错误'));
@@ -523,7 +607,12 @@ const adminGetSettings = async (req, res) => {
 // 更新全局设置
 const adminUpdateSetting = async (req, res) => {
   try {
-    const { key, value } = req.body;
+    // key 从 URL 参数获取，value 从 body 获取
+    const { key } = req.params;
+    const { value } = req.body;
+    if (!key) {
+      return res.status(400).json(errorResponse('缺少设置项key'));
+    }
     await Membership.updateSetting(key, value);
     res.json(successResponse(null, '设置更新成功'));
   } catch (error) {
@@ -565,8 +654,8 @@ const adminGetOrders = async (req, res) => {
 // 获取订单详情（管理员）
 const adminGetOrderDetail = async (req, res) => {
   try {
-    const { orderNo } = req.params;
-    const order = await Order.getOrderByNo(orderNo);
+    const { orderId } = req.params;
+    const order = await Order.getOrderById(orderId);
     if (!order) {
       return res.status(404).json(errorResponse('订单不存在'));
     }
@@ -580,10 +669,10 @@ const adminGetOrderDetail = async (req, res) => {
 // 管理员更新订单状态
 const adminUpdateOrderStatus = async (req, res) => {
   try {
-    const { orderNo } = req.params;
+    const { orderId } = req.params;
     const { status, adminRemark } = req.body;
 
-    const order = await Order.getOrderByNo(orderNo);
+    const order = await Order.getOrderById(orderId);
     if (!order) {
       return res.status(404).json(errorResponse('订单不存在'));
     }
@@ -592,35 +681,64 @@ const adminUpdateOrderStatus = async (req, res) => {
     res.json(successResponse(null, '订单状态更新成功'));
   } catch (error) {
     console.error('adminUpdateOrderStatus error:', error);
-    res.status(500).json(errorResponse('服务器错误'));
+    res.status(400).json(errorResponse(error.message || '更新失败'));
   }
 };
 
-// 管理员退款
+// 管理员审核通过退款 — 真正退款并收回会员权益
 const adminRefundOrder = async (req, res) => {
   try {
-    const { orderNo } = req.params;
+    const { orderId } = req.params;
     const { reason } = req.body;
 
-    const order = await Order.getOrderByNo(orderNo);
+    const order = await Order.getOrderById(orderId);
     if (!order) {
       return res.status(404).json(errorResponse('订单不存在'));
     }
 
-    await Order.refundOrder(order.id, reason || '管理员退款');
-    res.json(successResponse(null, '退款成功'));
+    await Order.approveRefund(order.id);
+
+    // 如果有退款原因，记录到订单
+    if (reason) {
+      try {
+        await pool.query('UPDATE membership_orders SET admin_remark = ? WHERE id = ?', [reason, order.id]);
+      } catch (e) {
+        console.warn('记录退款原因失败:', e.message);
+      }
+    }
+
+    res.json(successResponse(null, '退款审核通过，会员权益已收回'));
   } catch (error) {
     console.error('adminRefundOrder error:', error);
-    res.status(500).json(errorResponse(error.message || '退款失败'));
+    res.status(400).json(errorResponse(error.message || '退款审核失败'));
+  }
+};
+
+// 管理员驳回退款 — 恢复订单原状态，会员权益不变
+const adminRejectRefund = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    const { reason } = req.body;
+
+    const order = await Order.getOrderById(orderId);
+    if (!order) {
+      return res.status(404).json(errorResponse('订单不存在'));
+    }
+
+    await Order.rejectRefund(order.id, reason || '管理员驳回');
+    res.json(successResponse(null, '退款申请已驳回'));
+  } catch (error) {
+    console.error('adminRejectRefund error:', error);
+    res.status(400).json(errorResponse(error.message || '驳回失败'));
   }
 };
 
 // 管理员手动激活订单
 const adminActivateOrder = async (req, res) => {
   try {
-    const { orderNo } = req.params;
+    const { orderId } = req.params;
 
-    const order = await Order.getOrderByNo(orderNo);
+    const order = await Order.getOrderById(orderId);
     if (!order) {
       return res.status(404).json(errorResponse('订单不存在'));
     }
@@ -629,16 +747,16 @@ const adminActivateOrder = async (req, res) => {
     res.json(successResponse(result, '订单已激活'));
   } catch (error) {
     console.error('adminActivateOrder error:', error);
-    res.status(500).json(errorResponse(error.message || '激活失败'));
+    res.status(400).json(errorResponse(error.message || '激活失败'));
   }
 };
 
 // 管理员删除订单
 const adminDeleteOrder = async (req, res) => {
   try {
-    const { orderNo } = req.params;
+    const { orderId } = req.params;
 
-    const order = await Order.getOrderByNo(orderNo);
+    const order = await Order.getOrderById(orderId);
     if (!order) {
       return res.status(404).json(errorResponse('订单不存在'));
     }
@@ -647,7 +765,7 @@ const adminDeleteOrder = async (req, res) => {
     res.json(successResponse(null, '订单已删除'));
   } catch (error) {
     console.error('adminDeleteOrder error:', error);
-    res.status(500).json(errorResponse('服务器错误'));
+    res.status(400).json(errorResponse(error.message || '删除失败'));
   }
 };
 
@@ -667,17 +785,39 @@ const adminGetMemberships = async (req, res) => {
 const adminAdjustMembership = async (req, res) => {
   try {
     const { userId } = req.params;
-    const { endDate, reason } = req.body;
+    const { action, days, endDate, expireDate, reason } = req.body;
 
-    if (!endDate) {
-      return res.status(400).json(errorResponse('请输入到期时间'));
+    // 兼容前端两种字段名: endDate 或 expireDate
+    const finalEndDate = endDate || expireDate;
+
+    if (action === 'extend') {
+      if (!days || days <= 0) {
+        return res.status(400).json(errorResponse('请输入有效的延长天数'));
+      }
+      const result = await Membership.adjustMembership(userId, 'extend', days);
+      res.json(successResponse(result, `已延长${days}天`));
+    } else if (action === 'cancel') {
+      const result = await Membership.adjustMembership(userId, 'cancel');
+      res.json(successResponse(result, '已取消会员'));
+    } else if (action === 'activate') {
+      // 重新激活会员
+      const activateDays = days || 30;
+      if (activateDays <= 0) {
+        return res.status(400).json(errorResponse('请输入有效的激活天数'));
+      }
+      const result = await Membership.adjustMembership(userId, 'activate', activateDays);
+      res.json(successResponse(result, `已激活${activateDays}天`));
+    } else {
+      // 默认 setExpire
+      if (!finalEndDate) {
+        return res.status(400).json(errorResponse('请输入到期时间'));
+      }
+      const result = await Membership.adjustMembershipEnd(userId, finalEndDate, reason);
+      res.json(successResponse(result, '会员到期时间已调整'));
     }
-
-    const result = await Membership.adjustMembershipEnd(userId, endDate, reason);
-    res.json(successResponse(result, '会员到期时间已调整'));
   } catch (error) {
     console.error('adminAdjustMembership error:', error);
-    res.status(500).json(errorResponse(error.message || '调整失败'));
+    res.status(400).json(errorResponse(error.message || '调整失败'));
   }
 };
 
@@ -697,6 +837,14 @@ const adminGetGlobalDiscounts = async (req, res) => {
 const adminCreateGlobalDiscount = async (req, res) => {
   try {
     const discountData = req.body;
+    if (!discountData.name || !discountData.discount_type) {
+      return res.status(400).json(errorResponse('缺少必要参数（name、discount_type）'));
+    }
+    if (discountData.discount_value === undefined || discountData.discount_value === null || Number.isNaN(Number(discountData.discount_value))) {
+      return res.status(400).json(errorResponse('折扣值无效'));
+    }
+    discountData.discount_value = Number(discountData.discount_value);
+    discountData.min_amount = Number(discountData.min_amount) || 0;
     const result = await Membership.createGlobalDiscount(discountData);
     res.json(successResponse(result, '全局折扣创建成功'));
   } catch (error) {
@@ -746,11 +894,34 @@ const adminGetActivationCodes = async (req, res) => {
 const adminCreateActivationCode = async (req, res) => {
   try {
     const codeData = req.body;
-    const result = await Membership.createActivationCode(codeData);
-    res.json(successResponse(result, '激活码创建成功'));
+    const count = codeData.count || 1;
+
+    if (count > 1) {
+      // 批量创建
+      const result = await Membership.batchCreateActivationCodes({
+        count,
+        cardTypeId: codeData.cardTypeId,
+        durationDays: codeData.durationDays,
+        maxUses: codeData.maxUses || 1,
+        remark: codeData.remark || '',
+        createdBy: req.userId || null
+      });
+      res.json(successResponse(result, `${count}个激活码创建成功`));
+    } else {
+      // 单个创建
+      const result = await Membership.createActivationCode({
+        code: codeData.code || undefined,
+        cardTypeId: codeData.cardTypeId,
+        durationDays: codeData.durationDays,
+        maxUses: codeData.maxUses || 1,
+        remark: codeData.remark || '',
+        createdBy: req.userId || null
+      });
+      res.json(successResponse(result, '激活码创建成功'));
+    }
   } catch (error) {
     console.error('adminCreateActivationCode error:', error);
-    res.status(500).json(errorResponse('服务器错误'));
+    res.status(400).json(errorResponse(error.message || '创建激活码失败'));
   }
 };
 
@@ -803,8 +974,8 @@ module.exports = {
   getMyOrders,
   createOrder,
   createPayment,
+  virtualPaySign,
   paymentNotify,
-  payOrder,
   cancelOrder,
   refundOrder,
   deleteOrder,
@@ -828,6 +999,7 @@ module.exports = {
   adminGetOrderDetail,
   adminUpdateOrderStatus,
   adminRefundOrder,
+  adminRejectRefund,
   adminActivateOrder,
   adminDeleteOrder,
   adminGetMemberships,

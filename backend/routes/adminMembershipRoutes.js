@@ -36,6 +36,7 @@ router.get('/orders', auth, adminAuth, membershipController.adminGetOrders);
 router.get('/orders/:orderId', auth, adminAuth, membershipController.adminGetOrderDetail);
 router.put('/orders/:orderId/status', auth, adminAuth, membershipController.adminUpdateOrderStatus);
 router.post('/orders/:orderId/refund', auth, adminAuth, membershipController.adminRefundOrder);
+router.post('/orders/:orderId/reject-refund', auth, adminAuth, membershipController.adminRejectRefund);
 router.post('/orders/:orderId/activate', auth, adminAuth, membershipController.adminActivateOrder);
 router.delete('/orders/:orderId', auth, adminAuth, membershipController.adminDeleteOrder);
 

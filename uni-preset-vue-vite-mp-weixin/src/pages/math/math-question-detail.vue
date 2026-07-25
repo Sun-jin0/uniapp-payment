@@ -630,15 +630,12 @@ const showMemberModal = ref(false);
 const memberSubjectKey = ref('math');
 const memberPriceInfo = ref(null);
 
-const closeMemberModal = () => { showMemberModal.value = false; };
+const closeMemberModal = () => {
+  showMemberModal.value = false;
+};
 const onMemberSubscribeSuccess = () => { isMember.value = true; showMemberModal.value = false; };
 const onMemberLoginRequired = () => {
   showMemberModal.value = false;
-  uni.showModal({
-    title: '提示', content: '请先登录后再开通会员',
-    confirmText: '去登录',
-    success: (res) => { if (res.confirm) uni.navigateTo({ url: '/pages/login/login' }); }
-  });
 };
 
 // 兼容微信小程序的 URLSearchParams 替代方案
@@ -1713,19 +1710,6 @@ const wrapLatexForMpHtml = (content) => {
   return text;
 };
 
-// 广告事件处理
-const adLoad = () => {
-  console.log('原生模板广告加载成功');
-};
-
-const adError = (err) => {
-  console.error('原生模板广告加载失败', err);
-};
-
-const adClose = () => {
-  console.log('原生模板广告关闭');
-};
-
 const toggleFavorite = async () => {
   if (!currentVisibleSourceId.value) return;
   
@@ -2242,9 +2226,14 @@ const navigateToQuestion = (sourceId, bookIdForNav = null) => {
     // 预加载后3个题目的数据
     const currentIdx = sortedBookQuestionSourceIDs.value.indexOf(targetId);
     if (currentIdx !== -1) {
-      // 会员检查：第20题及以后需要检查会员状态
+      // 会员检查：先检查再修改状态
       if (currentIdx >= FREE_LIMIT && !isMember.value) {
-        checkAccess(currentIdx);
+        const result = checkAccess('math', currentIdx);
+        if (result.showPrompt && !result.canAccess) {
+          memberPriceInfo.value = result.subjectInfo;
+          showMemberModal.value = true;
+          return; // 无权限时中断
+        }
       }
 
       // 记录做题次数
@@ -4539,10 +4528,6 @@ watch(relatedExpanded, (newVal) => {
   animation: fadeIn 0.3s ease;
 }
 
-.ad-container {
-  margin-top: 20rpx;
-  width: 100%;
-}
 
 @keyframes fadeIn {
   from {

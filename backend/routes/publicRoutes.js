@@ -105,6 +105,22 @@ router.post('/question-bank/preview-import', publicController.previewImport);
 router.post('/admin/question-bank/import-excel', adminAuth, excelUpload.single('file'), excelImportController.importFromExcel);
 router.get('/admin/question-bank/excel-template', adminAuth, excelImportController.downloadTemplate);
 router.post('/admin/question-bank/preview-excel', adminAuth, excelUpload.single('file'), excelImportController.previewExcelImport);
+
+// 简单导入（仅需题干、选项、答案等必要字段）
+router.post('/admin/question-bank/simple-import', adminAuth, excelUpload.single('file'), excelImportController.simpleImport);
+router.get('/admin/question-bank/simple-import-template', adminAuth, excelImportController.downloadSimpleTemplate);
+
+// 章节计数重算
+router.post('/admin/question-bank/recalculate-chapter-counts', adminAuth, excelImportController.recalculateChapterCounts);
+
+// 重建孤立章节
+router.post('/admin/question-bank/rebuild-orphan-chapters', adminAuth, excelImportController.rebuildOrphanChapters);
+
+// 批量分配题目到章节
+router.post('/admin/question-bank/batch-assign-chapter', adminAuth, publicController.batchAssignChapter);
+
+// 题库配置（简单导入后配置分类、章节等）
+router.post('/admin/question-bank/configure-book', adminAuth, excelImportController.configureBook);
 router.post('/question-bank/structure', publicController.structureBook);
 router.get('/question-bank/chapters', publicController.getBookChapters);
 router.get('/question-bank/book-types', publicController.getBookTypes);

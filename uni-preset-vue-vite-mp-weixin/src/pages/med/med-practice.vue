@@ -48,16 +48,13 @@
       </view>
 
       <!-- 会员状态提示 -->
-      <view class="membership-status-bar" v-if="!isMember && currentIndex < FREE_LIMIT">
-        <text class="status-text">免费刷题: {{ currentIndex + 1 }}/{{ FREE_LIMIT }}</text>
+      <view class="membership-status-bar" v-if="!isMember && remainFreeCount > 0">
+        <text class="status-text">今日剩余免费: {{ remainFreeCount }}次</text>
         <view class="status-progress">
-          <view class="status-progress-fill" :style="{ width: ((currentIndex + 1) / FREE_LIMIT * 100) + '%' }"></view>
+          <view class="status-progress-fill" :style="{ width: ((FREE_LIMIT - remainFreeCount) / FREE_LIMIT * 100) + '%' }"></view>
         </view>
       </view>
-      <view class="membership-status-bar vip-bar" v-else-if="isMember">
-        <text class="vip-icon">VIP</text>
-        <text class="status-text">会员已开通</text>
-      </view>
+
     </view>
 
     <!-- 练习内容区域 -->
@@ -610,19 +607,30 @@
 
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue';
-import { onLoad } from '@dcloudio/uni-app';
+import { onLoad, onShow } from '@dcloudio/uni-app';
 import medicalApi from '@/api/medical';
 import publicApi from '@/api/public';
 import SvgIcon from '@/components/SvgIcon/SvgIcon.vue';
 import { checkTextContent } from '@/utils/contentSecurity.js';
 import MembershipModal from '@/components/MembershipModal/MembershipModal.vue';
-import { checkAccess, recordQuestionView, getFreeLimit } from '@/composables/useMembershipCheck.js';
+import { checkAccess, recordQuestionView, getFreeLimit, checkAndCountGlobal, getGlobalViewCount, isGlobalOverLimit, hasValidMembershipLocal } from '@/composables/useMembershipCheck.js';
 
 const FREE_LIMIT = getFreeLimit();
 const isMember = ref(false);
 const showMemberModal = ref(false);
 const memberSubjectKey = ref('med');
 const memberPriceInfo = ref(null);
+
+// ========== 全局共享计数器 ==========
+const remainFreeCount = ref(FREE_LIMIT - getGlobalViewCount());
+// 记录最后一个可访问的题目索引，用于关闭弹窗后回退
+const lastAccessibleIndex = ref(0);
+// 标记是否正在回退（避免回退时触发权限检查）
+const isRollingBack = ref(false);
+
+const refreshRemainCount = () => {
+  remainFreeCount.value = Math.max(0, FREE_LIMIT - getGlobalViewCount());
+};
 
 const getStatusBarHeight = () => {
   try {
@@ -839,6 +847,18 @@ onLoad((options) => {
   fetchQuestions(true);
   loadUserSettings();
   fetchRelatedArticles();
+  // 检查本地会员状态
+  if (hasValidMembershipLocal('med')) {
+    isMember.value = true;
+  }
+});
+
+// 页面重新显示时刷新会员状态
+onShow(() => {
+  if (hasValidMembershipLocal('med')) {
+    isMember.value = true;
+  }
+  refreshRemainCount();
 });
 
 const fetchQuestions = async (isFirstLoad = true) => {
@@ -1001,35 +1021,56 @@ const loadMore = async () => {
 
 const onSwiperChange = (e) => {
   const newIndex = e.detail.current;
-  currentIndex.value = newIndex;
-  
-  // 会员检查：第20题及以后需要检查会员状态
-  if (newIndex >= FREE_LIMIT && !isMember.value) {
-    const result = checkAccess('med', newIndex);
-    if (result.showPrompt && !result.canAccess) {
+
+  // 如果是程序回退操作，只更新索引，不做权限检查
+  if (isRollingBack.value) {
+    currentIndex.value = newIndex;
+    isRollingBack.value = false;
+    return;
+  }
+
+  // 非会员：先检查权限，超限则立即回退并弹窗
+  if (!isMember.value) {
+    const result = checkAndCountGlobal('med');
+    if (!result.canAccess) {
+      // 立即回退到最后一个可访问的题目，不让用户看到超限内容
+      isRollingBack.value = true;
+      currentIndex.value = lastAccessibleIndex.value;
       memberPriceInfo.value = result.subjectInfo;
       showMemberModal.value = true;
+      refreshRemainCount();
+      return; // 不执行后续逻辑（不记录次数、不保存进度等）
     }
+    // 有权限访问，更新最后可访问索引
+    lastAccessibleIndex.value = newIndex;
+    refreshRemainCount();
+  } else {
+    lastAccessibleIndex.value = newIndex;
   }
-  
+
+  currentIndex.value = newIndex;
+
   // 记录做题次数
   recordQuestionView('med');
-  
+
   if (shouldShowAnswer(newIndex)) {
     fetchNotes(questions.value[newIndex].question_id);
   }
-  
+
   // 检查是否需要加载更多 - 提前 5 题就开始加载
   if (newIndex >= questions.value.length - 5 && hasMore.value) {
     loadMore();
   }
-  
+
   // 保存进度到本地
   savePracticeProgressToList(newIndex);
 };
 
 // 会员弹窗方法
-const closeMemberModal = () => { showMemberModal.value = false; };
+const closeMemberModal = () => {
+  showMemberModal.value = false;
+  // swiper已经在onSwiperChange中回退到lastAccessibleIndex，无需额外操作
+};
 
 const onMemberSubscribeSuccess = () => {
   isMember.value = true;
@@ -1886,24 +1927,6 @@ const playVideo = (url) => {
       }
     }
 
-    &.vip-bar {
-      background: #e8f5e9;
-      border-radius: 12rpx;
-      padding: 8rpx 20rpx;
-
-      .vip-icon {
-        font-size: 18rpx;
-        font-weight: bold;
-        color: #4caf50;
-        background: #c8e6c9;
-        padding: 2rpx 10rpx;
-        border-radius: 6rpx;
-      }
-
-      .status-text {
-        color: #4caf50;
-      }
-    }
   }
 }
 
@@ -2131,10 +2154,6 @@ const playVideo = (url) => {
   padding-top: 12rpx;
   border-top: 1rpx solid #f0f0f0;
 
-  .ad-container {
-    margin-bottom: 20rpx;
-    width: 100%;
-  }
 
   .notes-header {
     display: flex;

@@ -51,14 +51,15 @@
         </el-form>
       </el-tab-pane>
 
-      <!-- 微信支付配置 -->
-      <el-tab-pane label="微信支付配置" name="wxpay">
+      <!-- 微信虚拟支付配置 -->
+      <el-tab-pane label="虚拟支付" name="virtualPay">
         <el-form :model="wxPayConfig" label-width="180px" v-loading="loading">
+          <!-- 小程序基础配置 -->
           <el-card shadow="never" class="config-card">
             <template #header>
               <div class="card-header">
                 <span>微信小程序配置</span>
-                <el-tag type="success" size="small">小程序登录与支付</el-tag>
+                <el-tag type="success" size="small">小程序登录</el-tag>
               </div>
             </template>
 
@@ -71,11 +72,69 @@
             </el-form-item>
           </el-card>
 
+          <!-- 虚拟支付配置（最核心，放最前面） -->
           <el-card shadow="never" class="config-card" style="margin-top: 20px;">
             <template #header>
               <div class="card-header">
-                <span>微信支付 V3 配置</span>
-                <el-tag type="warning" size="small">会员支付功能</el-tag>
+                <span>虚拟支付配置</span>
+                <el-tag type="danger" size="small">2026-04-01后虚拟商品必须使用</el-tag>
+              </div>
+            </template>
+
+            <el-form-item label="Offer ID">
+              <el-input v-model="wxPayConfig.wx_virtual_pay_offer_id" placeholder="虚拟支付基础配置中的offerId" />
+            </el-form-item>
+
+            <el-form-item label="App Key">
+              <el-input v-model="wxPayConfig.wx_virtual_pay_app_key" placeholder="虚拟支付后台获取的appKey" show-password />
+            </el-form-item>
+
+            <el-form-item label="环境">
+              <el-radio-group v-model="wxPayConfig.wx_virtual_pay_env">
+                <el-radio label="0">正式环境</el-radio>
+                <el-radio label="1">沙箱环境</el-radio>
+              </el-radio-group>
+            </el-form-item>
+          </el-card>
+
+          <!-- 消息推送配置（虚拟支付发货回调） -->
+          <el-card shadow="never" class="config-card" style="margin-top: 20px;">
+            <template #header>
+              <div class="card-header">
+                <span>消息推送配置</span>
+                <el-tag type="warning" size="small">虚拟支付发货回调（必配）</el-tag>
+              </div>
+            </template>
+
+            <el-form-item label="推送URL">
+              <el-input :value="`${otherConfig.frontend_url || 'https://yizhancs.cn'}/api/wx/message`" readonly>
+                <template #append>
+                  <el-button @click="() => { navigator.clipboard?.writeText(`${otherConfig.frontend_url || 'https://yizhancs.cn'}/api/wx/message`) }">复制</el-button>
+                </template>
+              </el-input>
+              <div class="cert-tip">请在微信公众平台 → 开发管理 → 消息推送中配置此URL</div>
+            </el-form-item>
+
+            <el-form-item label="Token">
+              <el-input v-model="wxMsgConfig.wx_msg_token" placeholder="消息推送Token" show-password />
+            </el-form-item>
+
+            <el-form-item label="EncodingAESKey">
+              <el-input v-model="wxMsgConfig.wx_msg_encoding_aes_key" placeholder="消息加密密钥(43位)" show-password />
+            </el-form-item>
+
+            <el-form-item>
+              <el-button type="primary" @click="saveWxMsgConfig" :loading="saving">保存消息推送配置</el-button>
+              <el-button @click="loadConfigs">重置</el-button>
+            </el-form-item>
+          </el-card>
+
+          <!-- 微信支付 V3 配置（旧版普通支付，放最后） -->
+          <el-card shadow="never" class="config-card" style="margin-top: 20px;">
+            <template #header>
+              <div class="card-header">
+                <span>微信支付 V3 配置（旧版）</span>
+                <el-tag type="info" size="small">实物商品支付用，虚拟商品已改用上方虚拟支付</el-tag>
               </div>
             </template>
 
@@ -185,7 +244,16 @@ const wxPayConfig = ref({
   wx_pay_api_v3_key: '',
   wx_pay_cert_serial_no: '',
   wx_pay_cert_path: '',
-  wx_pay_key_path: ''
+  wx_pay_key_path: '',
+  // 虚拟支付配置
+  wx_virtual_pay_offer_id: '',
+  wx_virtual_pay_app_key: '',
+  wx_virtual_pay_env: '0'
+})
+
+const wxMsgConfig = ref({
+  wx_msg_token: '',
+  wx_msg_encoding_aes_key: ''
 })
 
 const otherConfig = ref({
@@ -210,6 +278,11 @@ const loadConfigs = async () => {
       // 填充微信支付
       Object.keys(wxPayConfig.value).forEach(key => {
         if (configs[key] !== undefined) wxPayConfig.value[key] = configs[key]
+      })
+
+      // 填充消息推送
+      Object.keys(wxMsgConfig.value).forEach(key => {
+        if (configs[key] !== undefined) wxMsgConfig.value[key] = configs[key]
       })
 
       // 填充其他
@@ -258,7 +331,10 @@ const saveWxPayConfig = async () => {
       wx_pay_api_v3_key: '微信支付 APIv3 密钥',
       wx_pay_cert_serial_no: '微信支付证书序列号',
       wx_pay_cert_path: '微信支付证书路径',
-      wx_pay_key_path: '微信支付私钥路径'
+      wx_pay_key_path: '微信支付私钥路径',
+      wx_virtual_pay_offer_id: '虚拟支付 OfferId',
+      wx_virtual_pay_app_key: '虚拟支付 AppKey',
+      wx_virtual_pay_env: '虚拟支付环境(0=正式/1=沙箱)'
     }
     for (const [key, value] of Object.entries(wxPayConfig.value)) {
       await adminApi.saveSystemConfig({ key, value, description: descriptions[key] || key })
@@ -266,6 +342,25 @@ const saveWxPayConfig = async () => {
     ElMessage.success('微信支付配置保存成功')
   } catch (error) {
     console.error('Failed to save wx pay config:', error)
+    ElMessage.error('保存失败')
+  } finally {
+    saving.value = false
+  }
+}
+
+const saveWxMsgConfig = async () => {
+  saving.value = true
+  try {
+    const descriptions = {
+      wx_msg_token: '消息推送 Token',
+      wx_msg_encoding_aes_key: '消息推送 EncodingAESKey'
+    }
+    for (const [key, value] of Object.entries(wxMsgConfig.value)) {
+      await adminApi.saveSystemConfig({ key, value, description: descriptions[key] || key })
+    }
+    ElMessage.success('消息推送配置保存成功')
+  } catch (error) {
+    console.error('Failed to save wx msg config:', error)
     ElMessage.error('保存失败')
   } finally {
     saving.value = false

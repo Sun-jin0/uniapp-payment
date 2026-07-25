@@ -80,11 +80,13 @@ export default {
     })
   },
 
-  // 模拟支付订单（保留用于测试）
-  payOrder: (orderNo) => {
+  // 获取虚拟支付签名参数（wx.requestVirtualPayment 所需）
+  // 参考: https://developers.weixin.qq.com/miniprogram/dev/platform-capabilities/business-capabilities/virtual-payment.html
+  getVirtualPaySign: (data) => {
     return request({
-      url: `/membership/pay-order/${orderNo}`,
-      method: 'POST'
+      url: '/membership/virtual-pay/sign',
+      method: 'POST',
+      data  // { orderNo, code }
     })
   },
 
@@ -101,7 +103,7 @@ export default {
     return request({
       url: `/membership/refund-order/${orderNo}`,
       method: 'POST',
-      data: { refundReason }
+      data: { reason: refundReason }
     })
   },
 

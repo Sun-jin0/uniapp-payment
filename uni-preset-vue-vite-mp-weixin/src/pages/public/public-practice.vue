@@ -46,30 +46,34 @@
       <view class="progress-bar-bg">
         <view class="progress-active" :style="{ width: progress + '%' }"></view>
       </view>
+
+      <!-- 会员状态提示 -->
+      <view class="membership-status-bar" v-if="!isMember && remainFreeCount > 0">
+        <text class="status-text">今日剩余免费: {{ remainFreeCount }}次</text>
+        <view class="status-progress">
+          <view class="status-progress-fill" :style="{ width: ((FREE_LIMIT - remainFreeCount) / FREE_LIMIT * 100) + '%' }"></view>
+        </view>
+      </view>
+
     </view>
 
-    <!-- 练习内容区域 (Swiper 实现左右滑动) -->
+    <!-- 题目内容区域：使用 swiper 实现左右滑动切题 -->
     <swiper 
+      v-if="questions.length > 0"
+      :key="questions.length"
       class="content-area" 
       :current="currentIndex" 
       @change="onSwiperChange"
       :duration="250"
       easing-function="linear"
-      :indicator-dots="false"
-      :autoplay="false"
-      :circular="false"
-      :acceleration="false"
-      :disable-programmatic-animation="false"
     >
       <swiper-item v-for="(question, qIndex) in questions" :key="qIndex">
         <scroll-view 
           class="swiper-scroll" 
           scroll-y 
           :enable-back-to-top="true" 
-          style="touch-action: pan-y;"
           :show-scrollbar="false"
           :enhanced="true"
-          :bounces="false"
         >
           <view class="practice-container">
             <!-- 题目模式 -->
@@ -595,23 +599,19 @@
           <view style="height: 140rpx;"></view>
         </scroll-view>
       </swiper-item>
-      
-      <!-- 空数据状态 (仅在非加载中且无数据时显示) -->
-      <swiper-item v-if="!loading && questions.length === 0">
-        <view class="empty-box">
-          <image class="empty-img" src="/static/images/empty.png" mode="aspectFit"></image>
-          <text>该书籍暂无题目数据</text>
-        </view>
-      </swiper-item>
-      
-      <!-- 初始加载状态 -->
-      <swiper-item v-if="isInitialLoading">
-        <view class="loading-box">
-          <view class="loading-icon"></view>
-          <text>正在加载题目...</text>
-        </view>
-      </swiper-item>
     </swiper>
+
+    <!-- 空数据状态 -->
+    <view v-if="!loading && questions.length === 0" class="empty-box">
+      <image class="empty-img" src="/static/images/empty.png" mode="aspectFit"></image>
+      <text>该书籍暂无题目数据</text>
+    </view>
+
+    <!-- 初始加载状态 -->
+    <view v-if="isInitialLoading" class="loading-box">
+      <view class="loading-icon"></view>
+      <text>正在加载题目...</text>
+    </view>
 
     <!-- 底部操作栏 -->
     <view class="bottom-action-card">
@@ -634,8 +634,8 @@
       </view>
 
       <view class="nav-btns">
-        <view class="nav-btn" :class="{ disabled: currentIndex === 0 }" @tap="currentIndex > 0 && (currentIndex--)">上一题</view>
-        <view class="nav-btn next" :class="{ disabled: currentIndex === totalCount - 1 }" @tap="currentIndex < totalCount - 1 && (currentIndex++)">下一题</view>
+        <view class="nav-btn" :class="{ disabled: currentIndex === 0 }" @tap="goToPrev">上一题</view>
+        <view class="nav-btn next" :class="{ disabled: currentIndex === totalCount - 1 }" @tap="goToNext">下一题</view>
       </view>
     </view>
 
@@ -811,21 +811,139 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
-import { onLoad } from '@dcloudio/uni-app';
+import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
+import { onLoad, onShow } from '@dcloudio/uni-app';
 import publicApi from '@/api/public';
 import userApi from '@/api/user';
 import { BASE_URL } from '@/api/request';
 import SvgIcon from '@/components/SvgIcon/SvgIcon.vue';
 import { checkTextContent } from '@/utils/contentSecurity.js';
 import MembershipModal from '@/components/MembershipModal/MembershipModal.vue';
-import { checkAccess, recordQuestionView, getFreeLimit } from '@/composables/useMembershipCheck.js';
+import { checkAccess, recordQuestionView, getFreeLimit, hasValidMembershipLocal, getSubjectConfig, checkAndCountGlobal, getGlobalViewCount, isGlobalOverLimit } from '@/composables/useMembershipCheck.js';
 
 const FREE_LIMIT = getFreeLimit();
 const isMember = ref(false);
 const showMemberModal = ref(false);
 const memberSubjectKey = ref('public');
 const memberPriceInfo = ref(null);
+
+// ========== 使用全局共享计数器 ==========
+// 计数器存储在 useMembershipCheck.js 中，跨科目共享
+// 切题/答题/看题都计数，到达阈值弹出会员弹窗或跳转登录
+
+/** 当前剩余免费次数（响应式） */
+const remainFreeCount = ref(FREE_LIMIT - getGlobalViewCount());
+// 记录最后一个可访问的题目索引，用于关闭弹窗后回退
+const lastAccessibleIndex = ref(0);
+// 标记是否正在回退（避免回退时触发权限检查）
+const isRollingBack = ref(false);
+
+/** 刷新剩余次数 */
+const refreshRemainCount = () => {
+  remainFreeCount.value = Math.max(0, FREE_LIMIT - getGlobalViewCount());
+};
+
+/**
+ * 检查计数器并弹窗 —— 核心拦截函数
+ * 每次用户操作（切题/答题/看题）时调用
+ * 返回 true 表示允许操作，false 表示被拦截
+ */
+const checkAndCount = () => {
+  // 会员无限制
+  if (isMember.value) return true;
+
+  const result = checkAndCountGlobal('public');
+
+  if (!result.canAccess) {
+    memberPriceInfo.value = result.subjectInfo;
+    showMemberModal.value = true;
+    return false;
+  }
+
+  refreshRemainCount();
+  return true;
+};
+
+/**
+ * swiper 切换回调（与 med-practice.vue 一致的模式）
+ */
+const onSwiperChange = (e) => {
+  const newIndex = e.detail.current;
+
+  // 如果是程序回退操作，只更新索引，不做权限检查
+  if (isRollingBack.value) {
+    currentIndex.value = newIndex;
+    isRollingBack.value = false;
+    return;
+  }
+
+  // 非会员：先检查权限，超限则立即回退并弹窗
+  if (!isMember.value) {
+    const result = checkAndCountGlobal('public');
+    if (!result.canAccess) {
+      // 立即回退到最后一个可访问的题目，不让用户看到超限内容
+      isRollingBack.value = true;
+      currentIndex.value = lastAccessibleIndex.value;
+      memberPriceInfo.value = result.subjectInfo;
+      showMemberModal.value = true;
+      refreshRemainCount();
+      return; // 不执行后续逻辑（不记录次数、不保存进度等）
+    }
+    // 有权限访问，更新最后可访问索引
+    lastAccessibleIndex.value = newIndex;
+    refreshRemainCount();
+  } else {
+    lastAccessibleIndex.value = newIndex;
+  }
+
+  currentIndex.value = newIndex;
+
+  // 记录做题次数
+  recordQuestionView('public');
+
+  // 触发相关逻辑
+  onQuestionActive(newIndex);
+
+  // 检查是否需要加载更多
+  if (newIndex >= questions.value.length - 10 && hasMore.value) {
+    loadMore();
+  }
+
+  saveProgress(newIndex);
+};
+
+/**
+ * 跳转到指定题目（答题卡/章节跳转等）
+ */
+const navigateToQuestion = (index, options = {}) => {
+  if (index < 0 || index >= questions.value.length) return false;
+
+  currentIndex.value = index;
+
+  // 触发相关逻辑
+  if (options.checkLoadMore !== false) {
+    if (index >= questions.value.length - 10 && hasMore.value) {
+      loadMore();
+    }
+  }
+
+  saveProgress(index);
+  onQuestionActive(index);
+  return true;
+};
+
+// 上一题/下一题 - 直接修改 currentIndex，swiper 会自动同步
+const goToPrev = () => {
+  if (currentIndex.value > 0) {
+    currentIndex.value--;
+  }
+};
+
+const goToNext = () => {
+  if (currentIndex.value < (totalQuestions.value || questions.value.length) - 1) {
+    currentIndex.value++;
+  }
+};
 
 const statusBarHeight = ref(0);
 const bookId = ref(null);
@@ -956,14 +1074,10 @@ const handleWheel = (e) => {
   
   if (e.deltaX > 0) {
     // 向右划，下一题
-    if (currentIndex.value < totalCount.value - 1) {
-      currentIndex.value++;
-    }
+    goToNext();
   } else {
     // 向左划，上一题
-    if (currentIndex.value > 0) {
-      currentIndex.value--;
-    }
+    goToPrev();
   }
   
   // 锁定一段时间，防止连续切题
@@ -980,15 +1094,11 @@ const handleKeyDown = (e) => {
   switch (e.key) {
     case 'ArrowLeft':
     case 'ArrowUp':
-      if (currentIndex.value > 0) {
-        currentIndex.value--;
-      }
+      goToPrev();
       break;
     case 'ArrowRight':
     case 'ArrowDown':
-      if (currentIndex.value < totalCount.value - 1) {
-        currentIndex.value++;
-      }
+      goToNext();
       break;
   }
 };
@@ -1189,8 +1299,6 @@ const getMainTitle = (title) => {
 };
 const displayProgress = computed(() => {
   if (totalCount.value <= 0) return 0;
-  // 计算进度：当前题目的序号 / 总题数
-  // 注意：currentIndex 是 0-indexed
   return Math.min(100, Math.round(((currentIndex.value + 1) / totalCount.value) * 100));
 });
 const progress = computed(() => totalCount.value > 0 ? ((currentIndex.value + 1) / totalCount.value) * 100 : 0);
@@ -1551,12 +1659,23 @@ const initData = () => {
   fetchQuestions();
   fetchRelatedArticles();
   fetchChapters(); // 加载章节信息以显示当前章节名称
+  // 检查本地会员状态（同步，快速判断）
+  if (hasValidMembershipLocal('public')) {
+    isMember.value = true;
+  }
   // 登录后才获取用户设置，避免未登录时 401 触发跳转
   const token = uni.getStorageSync('token');
   if (token) {
     fetchUserSettings();
   }
 };
+
+// 页面重新显示时刷新会员状态（从购买页/登录页返回时）
+onShow(() => {
+  if (hasValidMembershipLocal('public')) {
+    isMember.value = true;
+  }
+});
 
 const fetchUserSettings = async () => {
   try {
@@ -1716,8 +1835,8 @@ const fetchQuestions = async (isFirstLoad = true) => {
                 break;
               }
             }
-            currentIndex.value = targetIndex;
-            onQuestionActive(targetIndex);
+            // 通过统一导航函数跳转，检查会员权限
+            navigateToQuestion(targetIndex);
           }
         } else if (lastIndex > 0 && lastIndex < total && mode.value !== 'chapter' && mode.value !== 'category') {
           // 其他普通模式：询问是否跳转到上次进度
@@ -1766,8 +1885,8 @@ const fetchQuestions = async (isFirstLoad = true) => {
                     uni.hideLoading();
                   }
                 }
-                currentIndex.value = targetIndex;
-                onQuestionActive(currentIndex.value);
+                // 通过统一导航函数跳转，检查会员权限
+                navigateToQuestion(targetIndex);
               } else {
                 currentIndex.value = 0;
                 onQuestionActive(0);
@@ -1804,33 +1923,7 @@ const loadMore = async () => {
   }
 };
 
-const onSwiperChange = (e) => {
-  const newIndex = e.detail.current;
-  currentIndex.value = newIndex;
-
-  // 会员检查：第20题及以后需要检查会员状态
-  if (newIndex >= FREE_LIMIT && !isMember.value) {
-    const result = checkAccess('public', newIndex);
-    if (result.showPrompt && !result.canAccess) {
-      memberPriceInfo.value = result.subjectInfo;
-      showMemberModal.value = true;
-    }
-  }
-
-  // 记录做题次数
-  recordQuestionView('public');
-
-  // 检查是否需要加载更多 - 提前 10 题就开始加载，确保无感
-  if (newIndex >= questions.value.length - 10 && hasMore.value) {
-    loadMore();
-  }
-  
-  // 保存进度
-  saveProgress(newIndex);
-
-  // 触发相关资料和笔记加载
-  onQuestionActive(newIndex);
-};
+// ========== 会员弹窗方法 ==========
 
 const saveProgress = async (index) => {
   const token = uni.getStorageSync('token');
@@ -1850,7 +1943,10 @@ const saveProgress = async (index) => {
 };
 
 // 会员弹窗方法
-const closeMemberModal = () => { showMemberModal.value = false; };
+const closeMemberModal = () => {
+  showMemberModal.value = false;
+  // swiper已经在onSwiperChange中回退到lastAccessibleIndex，无需额外操作
+};
 
 const onMemberSubscribeSuccess = () => {
   isMember.value = true;
@@ -1859,16 +1955,7 @@ const onMemberSubscribeSuccess = () => {
 
 const onMemberLoginRequired = () => {
   showMemberModal.value = false;
-  uni.showModal({
-    title: '提示',
-    content: '请先登录后再开通会员',
-    confirmText: '去登录',
-    success: (res) => {
-      if (res.confirm) {
-        uni.navigateTo({ url: '/pages/login/login' });
-      }
-    }
-  });
+  // MembershipModal 的 handleLogin 已经跳转登录页
 };
 
 // 保存进度到列表
@@ -1924,19 +2011,6 @@ const savePracticeProgressToList = (index) => {
   }
   
   uni.setStorageSync('practiceProgressList', progressList);
-};
-
-// 广告事件处理
-const adLoad = () => {
-  console.log('原生模板广告加载成功');
-};
-
-const adError = (err) => {
-  console.error('原生模板广告加载失败', err);
-};
-
-const adClose = () => {
-  console.log('原生模板广告关闭');
 };
 
 const formatContent = (text, type = 'explanation', isRich = false) => {
@@ -2083,6 +2157,9 @@ const confirmAnswer = async (qIndex) => {
     return;
   }
   
+  // 答题计数检查
+  if (!checkAndCount()) return;
+  
   state.showAnswer = true;
   state.isCorrect = isChoiceQuestion(question) ? state.userAnswer === question.answer : true;
   
@@ -2107,16 +2184,18 @@ const confirmAnswer = async (qIndex) => {
     // 自动下一题 - 仅限选择题
     if (isChoiceQuestion(question) && settings.value.autoNext && currentIndex.value < totalCount.value - 1) {
       setTimeout(() => {
-        currentIndex.value++;
+        navigateToQuestion(currentIndex.value + 1);
       }, 1000);
     }
   } else {
     state.status = 'error';
-    // 错题逻辑已在后端 submitAnswer 中处理
   }
 };
 
 const handleCardAction = async (action, qIndex) => {
+  // 知识卡操作也计数
+  if (!checkAndCount()) return;
+
   const state = questionStates.value[qIndex];
   const question = questions.value[qIndex];
   
@@ -2124,7 +2203,7 @@ const handleCardAction = async (action, qIndex) => {
     state.isCorrect = true;
     state.status = 'correct';
   } else if (action === 'vague') {
-    state.isCorrect = false; // 模糊视为错题
+    state.isCorrect = false;
     state.status = 'error';
   } else if (action === 'forgotten') {
     state.isCorrect = false;
@@ -2150,7 +2229,7 @@ const handleCardAction = async (action, qIndex) => {
   // 自动下一题
   if (settings.value.autoNext && currentIndex.value < totalCount.value - 1) {
     setTimeout(() => {
-      currentIndex.value++;
+      navigateToQuestion(currentIndex.value + 1);
     }, 800);
   }
 };
@@ -2290,15 +2369,15 @@ const jumpToChapter = async (chapter) => {
   }
   
   if (targetIndex < questions.value.length) {
-    currentIndex.value = targetIndex;
-    onSwiperChange({ detail: { current: targetIndex } });
+    // 通过统一导航函数检查权限
+    navigateToQuestion(targetIndex);
   }
 };
 
 const jumpToQuestion = (index) => {
-  currentIndex.value = index;
+  // 通过统一导航函数检查权限
+  if (!navigateToQuestion(index)) return;
   showAnswerSheet.value = false;
-  onQuestionActive(index);
 };
 
 const getSheetItemClass = (index) => {
@@ -3273,6 +3352,37 @@ const goBack = () => {
       transition: width 0.3s ease;
     }
   }
+
+  /* 会员状态提示条 */
+  .membership-status-bar {
+    display: flex;
+    align-items: center;
+    padding: 8rpx 20rpx;
+    margin-top: 4rpx;
+    gap: 12rpx;
+
+    .status-text {
+      font-size: 22rpx;
+      color: #ff9800;
+      white-space: nowrap;
+    }
+
+    .status-progress {
+      flex: 1;
+      height: 8rpx;
+      background: #fff3e0;
+      border-radius: 4rpx;
+      overflow: hidden;
+
+      .status-progress-fill {
+        height: 100%;
+        background: #ff9800;
+        border-radius: 4rpx;
+        transition: width 0.3s;
+      }
+    }
+
+  }
 }
 
 .content-area {
@@ -3286,6 +3396,7 @@ const goBack = () => {
     height: 100%;
     overflow: hidden;
     background-color: transparent !important; // 确保背景透明
+    position: relative;
   }
   
   .swiper-scroll {
@@ -3445,10 +3556,6 @@ const goBack = () => {
   padding-top: 20rpx;
   border-top: 1rpx solid #f0f0f0;
 
-  .ad-container {
-    margin-bottom: 20rpx;
-    width: 100%;
-  }
 
   .notes-header {
     display: flex;

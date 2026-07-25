@@ -237,8 +237,8 @@ const applyDiscount = async () => {
   }
 };
 
-// 创建订单并调起微信支付
-// 参考: https://pay.weixin.qq.com/doc/v3/merchant/4012062524
+// 创建订单并调起微信虚拟支付
+// 参考: https://developers.weixin.qq.com/miniprogram/dev/platform-capabilities/business-capabilities/virtual-payment.html
 const createAndPay = async () => {
   if (!selectedCard.value) return;
 
@@ -258,46 +258,61 @@ const createAndPay = async () => {
     }
 
     const orderNo = createRes.data.orderNo;
-    const finalPrice = createRes.data.finalPrice || 0;
 
-    // 测试模式：如果价格为0或需要模拟支付，使用原有模拟支付接口
-    if (finalPrice === 0) {
-      const payRes = await membershipApi.payOrder(orderNo);
-      if (payRes.code === 0) {
-        payResult.value = payRes.data;
-        showPayResult.value = true;
-      } else {
-        uni.showToast({ title: payRes.message || '支付失败', icon: 'none' });
-      }
+    // 2. 获取最新登录 code（虚拟支付需要最新 session_key 来生成 signature）
+    // #ifdef MP-WEIXIN
+    const loginRes = await new Promise((resolve, reject) => {
+      uni.login({
+        provider: 'weixin',
+        success: resolve,
+        fail: reject
+      });
+    });
+
+    // 3. 获取虚拟支付签名参数
+    const signRes = await membershipApi.getVirtualPaySign({
+      orderNo,
+      code: loginRes.code
+    });
+
+    if (signRes.code !== 0) {
+      uni.showToast({ title: signRes.message || '获取支付参数失败', icon: 'none' });
       loading.value = false;
       return;
     }
 
-    // 2. 获取微信支付参数
-    const paymentRes = await membershipApi.createPayment(orderNo);
-
-    if (paymentRes.code !== 0) {
-      uni.showToast({ title: paymentRes.message || '获取支付参数失败', icon: 'none' });
-      loading.value = false;
-      return;
-    }
-
-    const { payParams } = paymentRes.data;
-
-    // 3. 调起微信小程序支付
-    uni.requestPayment({
-      provider: 'wxpay',
-      ...payParams,
-      success: (res) => {
-        // 支付成功，查询订单状态
+    // 4. 调起微信虚拟支付（wx.requestVirtualPayment）
+    // 注意：这是微信小程序特有API，不能用 uni.requestVirtualPayment
+    wx.requestVirtualPayment({
+      signData: signRes.data.signData,
+      paySig: signRes.data.paySig,
+      signature: signRes.data.signature,
+      mode: signRes.data.mode,
+      success: () => {
+        // 虚拟支付前端success只表示用户点击了支付，需轮询确认最终结果
         checkPayStatus(orderNo);
       },
       fail: (err) => {
-        console.error('微信支付失败:', err);
-        uni.showToast({ title: '支付已取消或失败', icon: 'none' });
+        console.error('虚拟支付失败:', err);
+        if (err.errCode === -2) {
+          uni.showToast({ title: '支付已取消', icon: 'none' });
+        } else if (err.errCode === -4) {
+          uni.showToast({ title: '支付被风控拦截，请联系客服', icon: 'none' });
+        } else if (err.errCode === -15011) {
+          uni.showToast({ title: '当前环境不支持虚拟支付，请使用正式版', icon: 'none' });
+        } else {
+          uni.showToast({ title: err.errMsg || '支付失败', icon: 'none' });
+        }
         loading.value = false;
       }
     });
+    // #endif
+
+    // #ifndef MP-WEIXIN
+    // 非微信小程序环境的回退逻辑（如H5）
+    uni.showToast({ title: '当前环境暂不支持支付', icon: 'none' });
+    loading.value = false;
+    // #endif
   } catch (e) {
     console.error('createAndPay error:', e);
     uni.showToast({ title: '支付失败，请稍后重试', icon: 'none' });
@@ -308,9 +323,9 @@ const createAndPay = async () => {
 // 检查支付状态并显示结果
 const checkPayStatus = async (orderNo) => {
   try {
-    // 轮询查询订单状态（最多5次）
-    for (let i = 0; i < 5; i++) {
-      await new Promise(resolve => setTimeout(resolve, 1000));
+    // 轮询查询订单状态（最多10次，每次1.5秒，虚拟支付回调可能有延迟）
+    for (let i = 0; i < 10; i++) {
+      await new Promise(resolve => setTimeout(resolve, 1500));
       const res = await membershipApi.getMyOrders({ status: 'active', page: 1, pageSize: 1 });
 
       // 查询最新订单状态

@@ -273,7 +273,7 @@
           <div class="print-options-info">
             <p class="print-option-item">
               <span class="option-label">仅试卷：</span>
-              <span class="option-value">观看广告即可打印</span>
+              <span class="option-value">直接打印</span>
             </p>
             <p class="print-option-item">
               <span class="option-label">试卷+解析：</span>
@@ -394,80 +394,6 @@ const printOptionsData = ref({
   canPrintPaper: true
 });
 
-// 激励视频广告实例
-let rewardedVideoAd = null;
-
-// 初始化激励视频广告
-const initRewardedVideoAd = () => {
-  // #ifdef MP-WEIXIN
-  if (wx.createRewardedVideoAd) {
-    rewardedVideoAd = wx.createRewardedVideoAd({
-      adUnitId: 'adunit-87b769e2258374d7'
-    });
-    
-    rewardedVideoAd.onLoad(() => {
-      console.log('激励视频广告加载成功');
-    });
-    
-    rewardedVideoAd.onError((err) => {
-      console.error('激励视频广告加载失败', err);
-    });
-  }
-  // #endif
-};
-
-// 待执行的打印选项
-let pendingPrintOption = null;
-
-// 显示激励视频广告并执行打印
-const showRewardedAdAndPrint = (option) => {
-  pendingPrintOption = option;
-
-  // #ifdef MP-WEIXIN
-  if (!rewardedVideoAd) {
-    initRewardedVideoAd();
-  }
-
-  if (rewardedVideoAd) {
-    // 监听广告关闭事件
-    const onAdClose = (res) => {
-      rewardedVideoAd.offClose(onAdClose);
-      if (res && res.isEnded) {
-        // 正常播放结束，执行打印
-        console.log('广告观看完成，执行打印');
-        executePrint(pendingPrintOption);
-      } else {
-        // 播放中途退出
-        console.log('广告观看中途退出');
-        uni.showToast({ title: '需要完整观看广告才能打印', icon: 'none' });
-      }
-    };
-
-    rewardedVideoAd.onClose(onAdClose);
-
-    rewardedVideoAd.show().catch(() => {
-      // 失败重试
-      rewardedVideoAd.load()
-        .then(() => rewardedVideoAd.show())
-        .catch(err => {
-          console.error('激励视频广告显示失败', err);
-          // 广告显示失败时，直接允许打印
-          uni.showToast({ title: '广告加载失败，免费为您打印', icon: 'none' });
-          executePrint(pendingPrintOption);
-        });
-    });
-  } else {
-    // 不支持广告，直接打印
-    executePrint(pendingPrintOption);
-  }
-  // #endif
-
-  // #ifndef MP-WEIXIN
-  // 非微信小程序环境，直接打印
-  executePrint(pendingPrintOption);
-  // #endif
-};
-
 // 处理试卷+解析打印（带次数检查）
 const handlePrintWithAnalysis = () => {
   const analysisRemaining = printPermission.value.analysis.remaining;
@@ -475,25 +401,16 @@ const handlePrintWithAnalysis = () => {
   const canPrintAnalysis = printPermission.value.analysis.allowed && (hasUnlimitedAnalysis || analysisRemaining > 0);
 
   if (canPrintAnalysis) {
-    // 有次数，直接打印（不观看广告）
+    // 有次数，直接打印
     generatePrintLink(true);
   } else {
     // 无次数，不能打印解析
     uni.showModal({
       title: '解析打印次数已用完',
-      content: '您今日解析打印次数已用完，无法打印试卷+解析。您可以选择仅打印试卷（需观看广告）。',
+      content: '您今日解析打印次数已用完，无法打印试卷+解析。您可以选择仅打印试卷。',
       showCancel: false,
       confirmText: '知道了'
     });
-  }
-};
-
-// 执行打印
-const executePrint = (option) => {
-  if (option === 'withAnalysis') {
-    generatePrintLink(true);
-  } else if (option === 'withoutAnalysis') {
-    generatePrintLink(false);
   }
 };
 
@@ -505,10 +422,10 @@ const handlePrintOption = (option) => {
   }
 
   if (option === 'withoutAnalysis') {
-    // 仅试卷：观看广告后打印
-    showRewardedAdAndPrint('withoutAnalysis');
+    // 仅试卷：直接打印
+    generatePrintLink(false);
   } else if (option === 'withAnalysis') {
-    // 试卷+解析：检查次数，有次数直接打印，无次数提示观看广告
+    // 试卷+解析：检查次数
     handlePrintWithAnalysis();
   }
 };
@@ -1195,11 +1112,7 @@ onLoad((options) => {
     uni.showToast({ title: '参数错误', icon: 'none' });
     setTimeout(() => goBack(), 1500);
   }
-  
-  // #ifdef MP-WEIXIN
-  // 预加载激励视频广告
-  initRewardedVideoAd();
-  // #endif
+
 });
 </script>
 

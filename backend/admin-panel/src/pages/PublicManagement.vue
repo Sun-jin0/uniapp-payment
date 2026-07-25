@@ -259,90 +259,165 @@
 
       <!-- 题库导入 -->
       <el-tab-pane label="题库导入" name="import">
-        <div class="import-section">
-          <h3>公共题库导入</h3>
-          <p class="desc">选择 3 个 JSON 文件 (书籍、题目、答案) 进行导入</p>
-          
-          <div class="form-row">
-            <el-select v-model="importSubject" placeholder="选择科目">
-              <el-option 
-                v-for="cat in bookFirstCategories" 
-                :key="cat.id" 
-                :label="cat.name" 
-                :value="cat.subject" 
-              />
-            </el-select>
-            <el-button type="primary" @click="chooseImportFiles">选择文件</el-button>
+        <!-- 方法选择器 -->
+        <div v-if="!importMethod" class="import-method-cards">
+          <div class="import-method-card" @click="importMethod = 'simple'">
+            <div class="method-icon">📝</div>
+            <div class="method-title">简单导入</div>
+            <div class="method-desc">仅上传题干、选项、答案、解析等必要信息，导入后再配置科目、章节等</div>
+            <div class="method-tag recommended">推荐 · 最简单</div>
           </div>
-          
-          <div v-if="importFiles.length > 0" class="file-list">
-            <div v-for="(file, idx) in importFiles" :key="idx" class="file-item">
-              {{ file.name }}
-            </div>
+          <div class="import-method-card" @click="importMethod = 'excel'">
+            <div class="method-icon">📊</div>
+            <div class="method-title">完整Excel导入</div>
+            <div class="method-desc">Excel中包含题库、分类、章节等完整信息，一次导入全部配置好</div>
+            <div class="method-tag">功能最全</div>
           </div>
-          
-          <el-button 
-            type="success" 
-            :disabled="importFiles.length !== 3 || importing" 
-            :loading="importing"
-            @click="startImport"
-          >
-            开始导入
-          </el-button>
-          
-          <div v-if="importResult" class="import-result" :class="importResult.success ? 'success' : 'error'">
-            {{ importResult.msg }}
+          <div class="import-method-card" @click="importMethod = 'json'">
+            <div class="method-icon">📋</div>
+            <div class="method-title">JSON批量导入</div>
+            <div class="method-desc">上传JSON格式数据文件，支持题目、答案、结构化文件的批量导入</div>
+            <div class="method-tag">高级</div>
           </div>
         </div>
-        
-        <el-divider />
-        
-        <div class="import-section">
-          <h3>批量导入</h3>
-          <p class="desc">选择文件夹或多个文件，自动识别并批量导入</p>
-          
-          <div class="form-row">
-            <el-select v-model="batchImportSubject" placeholder="选择科目">
-              <el-option 
-                v-for="cat in bookFirstCategories" 
-                :key="cat.id" 
-                :label="cat.name" 
-                :value="cat.subject" 
-              />
-            </el-select>
-            <el-button type="primary" @click="chooseBatchFolder">选择文件夹</el-button>
-            <el-button type="primary" @click="chooseBatchFiles">选择多个文件</el-button>
+
+        <!-- ============ 简单导入 ============ -->
+        <div v-if="importMethod === 'simple'" class="import-section">
+          <div class="import-section-header">
+            <h3>简单导入</h3>
+            <el-button type="info" link @click="importMethod = null">← 返回选择</el-button>
           </div>
+          <p class="desc">上传Excel同时选择科目分类，支持批量上传多个文件（每个文件创建一个题库），导入后可继续配置章节</p>
           
-          <div v-if="batchGroups.length > 0" class="batch-list">
-            <div class="batch-header">
-              <el-checkbox v-model="batchSelectAll" @change="toggleBatchSelectAll">全选</el-checkbox>
-              <span>已选 {{ batchSelectedCount }} 个</span>
+          <!-- 导入配置 -->
+          <el-form :model="simpleConfigForm" label-width="100px" style="margin-top: 10px;">
+            <el-form-item label="科目">
+              <el-select v-model="simpleConfigForm.subject" placeholder="选择科目" style="width: 200px" clearable @change="onSimpleSubjectChange">
+                <el-option v-for="subj in subjects" :key="subj.value" :label="subj.name" :value="subj.value" />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="一级分类">
+              <el-select v-model="simpleConfigForm.firstCategoryId" placeholder="选择已有分类" style="width: 250px" clearable filterable @change="onSimpleFirstCategoryChange">
+                <el-option v-for="cat in simpleFirstCategories" :key="cat.id" :label="cat.name" :value="cat.id" />
+              </el-select>
+              <el-input v-if="!simpleConfigForm.firstCategoryId" v-model="simpleConfigForm.firstCategory" placeholder="或输入新分类名" style="width: 200px; margin-left: 10px;" />
+            </el-form-item>
+            <el-form-item label="二级分类">
+              <el-select v-model="simpleConfigForm.secondCategoryId" placeholder="选择已有分类" style="width: 250px" clearable filterable :disabled="!simpleConfigForm.firstCategoryId && !simpleConfigForm.firstCategory" @change="onSimpleSecondCategoryChange">
+                <el-option v-for="cat in simpleSecondCategories" :key="cat.id" :label="cat.name" :value="cat.id" />
+              </el-select>
+              <el-input v-if="!simpleConfigForm.secondCategoryId" v-model="simpleConfigForm.secondCategory" placeholder="或输入新分类名" style="width: 200px; margin-left: 10px;" />
+            </el-form-item>
+            <el-form-item label="三级分类">
+              <el-select v-model="simpleConfigForm.thirdCategoryId" placeholder="选择已有分类" style="width: 250px" clearable filterable :disabled="!simpleConfigForm.secondCategoryId && !simpleConfigForm.secondCategory">
+                <el-option v-for="cat in simpleThirdCategories" :key="cat.id" :label="cat.name" :value="cat.id" />
+              </el-select>
+              <el-input v-if="!simpleConfigForm.thirdCategoryId" v-model="simpleConfigForm.thirdCategory" placeholder="或输入新分类名" style="width: 200px; margin-left: 10px;" />
+            </el-form-item>
+          </el-form>
+
+          <!-- 批量上传 -->
+          <div class="form-row" style="margin-top: 10px;">
+            <el-upload
+              action="#"
+              :auto-upload="false"
+              :on-change="handleSimpleFileChange"
+              :on-remove="handleSimpleFileRemove"
+              accept=".xlsx,.xls"
+              multiple
+              :file-list="simpleFileList"
+            >
+              <el-button type="primary">选择Excel文件（支持多选）</el-button>
+            </el-upload>
+            <el-button type="info" @click="downloadSimpleTemplate" style="margin-left: 10px;">下载简单模板</el-button>
+          </div>
+
+          <!-- 批量导入文件列表和名称预览 -->
+          <div v-if="simpleFileList.length > 0" style="margin-top: 10px;">
+            <el-table :data="simpleBatchItems" border size="small" style="width: 100%;">
+              <el-table-column type="index" label="序号" width="60" />
+              <el-table-column label="文件名" prop="fileName" min-width="200" show-overflow-tooltip />
+              <el-table-column label="题库名称" min-width="250">
+                <template #default="scope">
+                  <el-input v-model="scope.row.bookTitle" placeholder="题库名称（默认使用文件名）" size="small" />
+                </template>
+              </el-table-column>
+              <el-table-column label="操作" width="80">
+                <template #default="scope">
+                  <el-button link type="danger" size="small" @click="removeSimpleBatchItem(scope.$index)">移除</el-button>
+                </template>
+              </el-table-column>
+            </el-table>
+          </div>
+
+          <div class="form-row" style="margin-top: 10px;">
+            <el-button type="success" :loading="simpleImporting" :disabled="simpleFileList.length === 0" @click="startSimpleImport">
+              批量导入（{{ simpleFileList.length }} 个文件）
+            </el-button>
+          </div>
+
+          <!-- 简单导入结果 -->
+          <div v-if="simpleBatchResults.length > 0" style="margin-top: 15px;">
+            <div v-for="(result, rIdx) in simpleBatchResults" :key="rIdx" class="import-result" :class="result.success ? 'success' : 'error'" style="margin-bottom: 8px;">
+              <div><strong>{{ result.fileName }}</strong>：{{ result.success ? `成功 ${result.insertedCount} 题` : result.error }}</div>
             </div>
-            <div v-for="(group, idx) in batchGroups" :key="idx" class="batch-item">
-              <el-checkbox v-model="group.selected" :disabled="group.status === 'success'">
-                {{ group.name }} ({{ group.files.length }} 个文件)
-              </el-checkbox>
-              <el-tag :type="getBatchStatusType(group.status)">{{ getBatchStatusText(group.status) }}</el-tag>
+            <div style="margin-top: 10px;">
+              <el-button @click="resetSimpleImport">继续导入</el-button>
             </div>
           </div>
-          
-          <el-button 
-            type="success" 
-            :disabled="batchSelectedCount === 0 || batchImporting" 
-            :loading="batchImporting"
-            @click="startBatchImport"
-          >
-            批量导入 ({{ batchSelectedCount }})
-          </el-button>
+
+          <!-- 章节配置对话框（分类已在导入时选择） -->
+          <el-dialog v-model="showSimpleConfigDialog" title="配置章节" width="700px" :close-on-click-modal="false" append-to-body>
+            <el-form :model="simpleConfigForm" label-width="100px">
+              <el-form-item label="题库名称">
+                <el-input v-model="simpleConfigForm.bookTitle" disabled />
+              </el-form-item>
+
+              <el-divider>章节配置（可选）</el-divider>
+
+              <div v-for="(ch, idx) in simpleConfigForm.chapters" :key="idx" class="chapter-row">
+                <el-input v-model="ch.name" :placeholder="`章节名称`" style="width: 200px" />
+                <el-select v-model="ch.level" style="width: 100px">
+                  <el-option label="一级" :value="1" />
+                  <el-option label="二级" :value="2" />
+                  <el-option label="三级" :value="3" />
+                </el-select>
+                <el-select v-model="ch.parentId" placeholder="父章节" clearable style="width: 150px" :disabled="ch.level === 1">
+                  <el-option v-for="(p, pidx) in simpleConfigForm.chapters.filter(c => c.level < ch.level)" :key="pidx" :label="p.name" :value="p.tempId" />
+                </el-select>
+                <el-button type="danger" link @click="simpleConfigForm.chapters.splice(idx, 1)">
+                  <el-icon><Delete /></el-icon>
+                </el-button>
+              </div>
+              <el-button type="primary" link @click="addSimpleChapter">
+                <el-icon><Plus /></el-icon> 添加章节
+              </el-button>
+
+              <el-divider>题目分配</el-divider>
+
+              <el-form-item label="题目分配">
+                <el-checkbox v-model="simpleConfigForm.assignAll">将所有题目分配到指定章节</el-checkbox>
+              </el-form-item>
+              <el-form-item v-if="simpleConfigForm.assignAll" label="目标章节">
+                <el-select v-model="simpleConfigForm.assignToChapterId" placeholder="选择章节" style="width: 300px">
+                  <el-option v-for="ch in simpleConfigForm.chapters" :key="ch.tempId" :label="ch.name" :value="ch.tempId" />
+                </el-select>
+              </el-form-item>
+            </el-form>
+            <template #footer>
+              <el-button @click="showSimpleConfigDialog = false">取消</el-button>
+              <el-button type="primary" :loading="simpleConfiguring" @click="submitSimpleConfigure">确认配置</el-button>
+            </template>
+          </el-dialog>
         </div>
 
-        <el-divider />
-
-        <!-- Excel导入 -->
-        <div class="import-section">
-          <h3>Excel导入</h3>
-          <p class="desc">先上传Excel文件，系统会自动识别题库信息并填充表单</p>
+        <!-- ============ 完整Excel导入 ============ -->
+        <div v-if="importMethod === 'excel'" class="import-section">
+          <div class="import-section-header">
+            <h3>完整Excel导入</h3>
+            <el-button type="info" link @click="importMethod = null">← 返回选择</el-button>
+          </div>
+          <p class="desc">支持批量上传，每个Excel文件自动识别题库信息，创建独立题库</p>
 
           <!-- 第一步：上传文件 -->
           <div class="form-row" style="margin-top: 10px;">
@@ -352,77 +427,34 @@
               :on-change="handleExcelFileChange"
               :on-remove="handleExcelFileRemove"
               accept=".xlsx,.xls"
-              :limit="1"
+              multiple
               :file-list="excelFileList"
             >
-              <el-button type="primary">选择Excel文件</el-button>
+              <el-button type="primary">选择Excel文件（支持多选）</el-button>
             </el-upload>
             <el-button type="info" @click="downloadExcelTemplate" style="margin-left: 10px;">下载模板</el-button>
           </div>
 
-          <!-- 第二步：预览数据 + 自动填充的表单 -->
-          <div v-if="excelPreviewData" style="margin-top: 15px;">
-            <el-descriptions :column="3" border size="small">
-              <el-descriptions-item label="总行数">{{ excelPreviewData.totalRows }}</el-descriptions-item>
-              <el-descriptions-item label="章节数">{{ excelPreviewData.chapterCount || 0 }}</el-descriptions-item>
-              <el-descriptions-item label="包含图片">{{ excelPreviewData.hasImages ? '是' : '否' }}</el-descriptions-item>
-            </el-descriptions>
-            <div style="margin-top: 8px;">
-              <strong>类型分布：</strong>
-              <el-tag v-for="(count, type) in excelPreviewData.typeCount" :key="type" size="small" style="margin-right: 8px;">
-                {{ type }}: {{ count }}题
-              </el-tag>
-            </div>
-
-            <el-divider content-position="left">导入设置</el-divider>
-
-            <div class="form-row" style="flex-wrap: wrap; gap: 10px;">
-              <el-radio-group v-model="excelImportMode">
-                <el-radio value="existing">导入到已有题库</el-radio>
-                <el-radio value="new">创建新题库</el-radio>
-              </el-radio-group>
-            </div>
-
-            <div class="form-row" v-if="excelImportMode === 'existing'" style="margin-top: 10px;">
-              <el-select v-model="excelBookId" placeholder="选择题库" filterable style="width: 300px">
-                <el-option v-for="book in books" :key="book.id" :label="book.name || book.title" :value="book.id" />
-              </el-select>
-            </div>
-
-            <div v-if="excelImportMode === 'new'" style="margin-top: 10px;">
-              <div class="form-row" style="flex-wrap: wrap; gap: 10px;">
-                <el-input v-model="excelBookTitle" placeholder="新题库名称" style="width: 250px">
-                  <template #prepend>题库名</template>
-                </el-input>
-                <el-select v-model="excelBookType" placeholder="题库类型" style="width: 150px">
-                  <el-option label="题库" value="book" />
-                  <el-option label="试卷" value="exam" />
-                  <el-option label="知识卡" value="knowledge_card" />
-                </el-select>
-              </div>
-              <div class="form-row" style="flex-wrap: wrap; gap: 10px; margin-top: 10px;">
-                <el-input v-model="excelFirstCategory" placeholder="一级分类" style="width: 200px">
-                  <template #prepend>一级</template>
-                </el-input>
-                <el-input v-model="excelSecondCategory" placeholder="二级分类" style="width: 200px">
-                  <template #prepend>二级</template>
-                </el-input>
-                <el-input v-model="excelThirdCategory" placeholder="三级分类" style="width: 200px">
-                  <template #prepend>三级</template>
-                </el-input>
-              </div>
-              <div v-if="excelPreviewData?.bookMeta" style="margin-top: 6px; font-size: 12px; color: #909399;">
-                <span v-if="excelPreviewData.bookMeta.bookTitle">已从Excel识别：题库「{{ excelPreviewData.bookMeta.bookTitle }}」</span>
-                <span v-if="excelPreviewData.bookMeta.bookType"> 类型「{{ excelPreviewData.bookMeta.bookType }}」</span>
-                <span v-if="excelPreviewData.bookMeta.firstCategory"> 分类「{{ excelPreviewData.bookMeta.firstCategory }} → {{ excelPreviewData.bookMeta.secondCategory }} → {{ excelPreviewData.bookMeta.thirdCategory }}」</span>
-              </div>
-            </div>
-
-            <el-divider content-position="left">数据预览（前10行）</el-divider>
-            <el-table :data="excelPreviewData.preview" border stripe size="small" style="margin-top: 8px;">
-              <el-table-column prop="type" label="类型" width="70" />
-              <el-table-column prop="title" label="题目" min-width="250" show-overflow-tooltip />
-              <el-table-column prop="answer" label="答案" width="100" show-overflow-tooltip />
+          <!-- 批量文件预览 -->
+          <div v-if="excelBatchItems.length > 0" style="margin-top: 10px;">
+            <el-table :data="excelBatchItems" border size="small" style="width: 100%;">
+              <el-table-column type="index" label="序号" width="60" />
+              <el-table-column label="文件名" prop="fileName" min-width="200" show-overflow-tooltip />
+              <el-table-column label="识别题库名" prop="bookTitle" min-width="200" show-overflow-tooltip />
+              <el-table-column label="题目数" prop="totalRows" width="80" />
+              <el-table-column label="章节数" prop="chapterCount" width="80" />
+              <el-table-column label="状态" width="100">
+                <template #default="scope">
+                  <el-tag v-if="scope.row.previewing" type="info" size="small">解析中...</el-tag>
+                  <el-tag v-else-if="scope.row.previewed" type="success" size="small">已解析</el-tag>
+                  <el-tag v-else type="warning" size="small">待解析</el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column label="操作" width="80">
+                <template #default="scope">
+                  <el-button link type="danger" size="small" @click="removeExcelBatchItem(scope.$index)">移除</el-button>
+                </template>
+              </el-table-column>
             </el-table>
           </div>
 
@@ -434,19 +466,148 @@
           <div class="form-row" style="margin-top: 15px;">
             <el-button 
               type="success" 
-              @click="startExcelImport" 
+              @click="startExcelBatchImport" 
               :loading="excelImporting" 
-              :disabled="!excelFile || !excelPreviewData || (!excelBookId && !excelBookTitle)"
+              :disabled="excelBatchItems.length === 0 || excelBatchItems.some(i => i.previewing)"
             >
-              确认导入
+              批量导入（{{ excelBatchItems.length }} 个文件）
             </el-button>
           </div>
+
+          <!-- 批量导入结果 -->
+          <div v-if="excelBatchResults.length > 0" style="margin-top: 15px;">
+            <div v-for="(result, rIdx) in excelBatchResults" :key="rIdx" class="import-result" :class="result.success ? 'success' : 'error'" style="margin-bottom: 8px;">
+              <div><strong>{{ result.fileName }}</strong>：{{ result.success ? `成功 ${result.insertedCount} 题` : result.error }}</div>
+            </div>
+            <div style="margin-top: 10px;">
+              <el-button @click="resetExcelImport">继续导入</el-button>
+            </div>
+          </div>
+
+          <!-- 单文件详细预览（点击展开） -->
+          <el-collapse v-if="excelBatchItems.length > 0" style="margin-top: 10px;">
+            <el-collapse-item v-for="(item, idx) in excelBatchItems" :key="idx" :name="idx">
+              <template #title>
+                <span>{{ item.fileName }} - {{ item.totalRows || 0 }} 题</span>
+              </template>
+              <div v-if="item.previewData">
+                <el-descriptions :column="3" border size="small">
+                  <el-descriptions-item label="总行数">{{ item.previewData.totalRows }}</el-descriptions-item>
+                  <el-descriptions-item label="章节数">{{ item.previewData.chapterCount || 0 }}</el-descriptions-item>
+                  <el-descriptions-item label="包含图片">{{ item.previewData.hasImages ? '是' : '否' }}</el-descriptions-item>
+                </el-descriptions>
+                <div style="margin-top: 8px;">
+                  <strong>类型分布：</strong>
+                  <el-tag v-for="(count, type) in item.previewData.typeCount" :key="type" size="small" style="margin-right: 8px;">
+                    {{ type }}: {{ count }}题
+                  </el-tag>
+                </div>
+                <div v-if="item.previewData.bookMeta" style="margin-top: 6px; font-size: 12px; color: #909399;">
+                  <span v-if="item.previewData.bookMeta.bookTitle">识别题库「{{ item.previewData.bookMeta.bookTitle }}」</span>
+                  <span v-if="item.previewData.bookMeta.bookType"> 类型「{{ item.previewData.bookMeta.bookType }}」</span>
+                  <span v-if="item.previewData.bookMeta.firstCategory"> 分类「{{ item.previewData.bookMeta.firstCategory }} → {{ item.previewData.bookMeta.secondCategory }} → {{ item.previewData.bookMeta.thirdCategory }}」</span>
+                </div>
+                <el-divider content-position="left">数据预览（前5行）</el-divider>
+                <el-table :data="item.previewData.preview?.slice(0, 5)" border stripe size="small">
+                  <el-table-column prop="type" label="类型" width="70" />
+                  <el-table-column prop="title" label="题目" min-width="250" show-overflow-tooltip />
+                  <el-table-column prop="answer" label="答案" width="100" show-overflow-tooltip />
+                </el-table>
+              </div>
+            </el-collapse-item>
+          </el-collapse>
 
           <div v-if="excelImportResult" class="import-result" :class="excelImportResult.insertedCount > 0 ? 'success' : 'error'" style="margin-top: 15px;">
             导入完成：共 {{ excelImportResult.totalRows }} 行，成功 {{ excelImportResult.insertedCount }} 题，跳过 {{ excelImportResult.skippedCount }} 行，图片上传 {{ excelImportResult.imagesUploaded }} 张
             <div v-if="excelImportResult.errors?.length" style="margin-top: 5px; color: #E6A23C;">
               <div v-for="(err, idx) in excelImportResult.errors" :key="idx">{{ err }}</div>
             </div>
+          </div>
+        </div>
+
+        <!-- ============ JSON批量导入 ============ -->
+        <div v-if="importMethod === 'json'" class="import-section">
+          <div class="import-section-header">
+            <h3>JSON批量导入</h3>
+            <el-button type="info" link @click="importMethod = null">← 返回选择</el-button>
+          </div>
+          
+          <div class="import-subsection">
+            <h4>单组导入</h4>
+            <p class="desc">选择 3 个 JSON 文件 (书籍、题目、答案) 进行导入</p>
+            
+            <div class="form-row">
+              <el-select v-model="importSubject" placeholder="选择科目">
+                <el-option 
+                  v-for="cat in bookFirstCategories" 
+                  :key="cat.id" 
+                  :label="cat.name" 
+                  :value="cat.subject" 
+                />
+              </el-select>
+              <el-button type="primary" @click="chooseImportFiles">选择文件</el-button>
+            </div>
+            
+            <div v-if="importFiles.length > 0" class="file-list">
+              <div v-for="(file, idx) in importFiles" :key="idx" class="file-item">
+                {{ file.name }}
+              </div>
+            </div>
+            
+            <el-button 
+              type="success" 
+              :disabled="importFiles.length !== 3 || importing" 
+              :loading="importing"
+              @click="startImport"
+            >
+              开始导入
+            </el-button>
+            
+            <div v-if="importResult" class="import-result" :class="importResult.success ? 'success' : 'error'">
+              {{ importResult.msg }}
+            </div>
+          </div>
+          
+          <el-divider />
+
+          <div class="import-subsection">
+            <h4>批量导入</h4>
+            <p class="desc">选择文件夹或多个文件，自动识别并批量导入</p>
+            
+            <div class="form-row">
+              <el-select v-model="batchImportSubject" placeholder="选择科目">
+                <el-option 
+                  v-for="cat in bookFirstCategories" 
+                  :key="cat.id" 
+                  :label="cat.name" 
+                  :value="cat.subject" 
+                />
+              </el-select>
+              <el-button type="primary" @click="chooseBatchFolder">选择文件夹</el-button>
+              <el-button type="primary" @click="chooseBatchFiles">选择多个文件</el-button>
+            </div>
+            
+            <div v-if="batchGroups.length > 0" class="batch-list">
+              <div class="batch-header">
+                <el-checkbox v-model="batchSelectAll" @change="toggleBatchSelectAll">全选</el-checkbox>
+                <span>已选 {{ batchSelectedCount }} 个</span>
+              </div>
+              <div v-for="(group, idx) in batchGroups" :key="idx" class="batch-item">
+                <el-checkbox v-model="group.selected" :disabled="group.status === 'success'">
+                  {{ group.name }} ({{ group.files.length }} 个文件)
+                </el-checkbox>
+                <el-tag :type="getBatchStatusType(group.status)">{{ getBatchStatusText(group.status) }}</el-tag>
+              </div>
+            </div>
+            
+            <el-button 
+              type="success" 
+              :disabled="batchSelectedCount === 0 || batchImporting" 
+              :loading="batchImporting"
+              @click="startBatchImport"
+            >
+              批量导入 ({{ batchSelectedCount }})
+            </el-button>
           </div>
         </div>
       </el-tab-pane>
@@ -789,14 +950,27 @@
     <!-- 章节编辑弹窗 -->
     <el-dialog v-model="showChapterModal" :title="editingChapter.id ? '编辑章节' : '添加章节'" width="500px">
       <el-form :model="editingChapter" label-width="100px">
+        <el-form-item label="类型">
+          <el-radio-group v-model="editingChapter.chapterType" @change="onChapterTypeChange">
+            <el-radio value="chapter">章</el-radio>
+            <el-radio value="section">节</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item v-if="editingChapter.chapterType === 'section'" label="所属章">
+          <el-select v-model="editingChapter.parent_id" placeholder="请选择父章节（章）" style="width: 100%" clearable>
+            <el-option 
+              v-for="ch in topLevelChapters" 
+              :key="ch.id" 
+              :label="ch.name" 
+              :value="ch.id" 
+            />
+          </el-select>
+        </el-form-item>
         <el-form-item label="名称">
           <el-input v-model="editingChapter.name" />
         </el-form-item>
         <el-form-item label="排序">
           <el-input-number v-model="editingChapter.sort_order" />
-        </el-form-item>
-        <el-form-item label="层级">
-          <el-input-number v-model="editingChapter.level" :min="1" :max="5" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -837,22 +1011,27 @@
           <el-tab-pane label="章节管理" name="chapters">
             <div class="flex-between mb-15">
               <h3>章节列表 ({{ bookDetailChapters.length }})</h3>
-              <el-button type="primary" @click="addChapterInDetail">
-                <el-icon><Plus /></el-icon>添加章节
-              </el-button>
+              <div class="flex gap-10">
+                <el-button type="primary" @click="addChapterInDetail">
+                  <el-icon><Plus /></el-icon>添加章节
+                </el-button>
+              </div>
             </div>
-            <el-table :data="bookDetailChapters" row-key="id" style="width: 100%">
+            <el-table :data="chapterTreeData" row-key="id" style="width: 100%" 
+              default-expand-all
+              :tree-props="{ children: 'children', hasChildren: 'hasChildren' }">
+              <el-table-column prop="name" label="章节名称" min-width="250" show-overflow-tooltip />
               <el-table-column prop="id" label="ID" width="80" />
-              <el-table-column prop="name" label="章节名称" min-width="200" show-overflow-tooltip />
               <el-table-column prop="sort_order" label="排序" width="80" />
               <el-table-column prop="question_count" label="题目数量" width="100">
                 <template #default="scope">
-                  {{ bookDetailQuestions.filter(q => q.chapterId === scope.row.id).length }}
+                  {{ getChapterQuestionCount(scope.row.id) }}
                 </template>
               </el-table-column>
               <el-table-column label="操作" width="200" fixed="right">
                 <template #default="scope">
                   <el-button link type="primary" @click="editChapterInDetail(scope.row)">编辑</el-button>
+                  <el-button link type="primary" @click="addSubChapter(scope.row)" v-if="!scope.row.parent_id">添加节</el-button>
                   <el-button link type="danger" @click="deleteChapterInDetail(scope.row)">删除</el-button>
                 </template>
               </el-table-column>
@@ -866,9 +1045,9 @@
               <div class="flex gap-10">
                 <el-select v-model="bookDetailChapterId" placeholder="筛选章节" clearable style="width: 200px">
                   <el-option 
-                    v-for="ch in bookDetailChapters" 
+                    v-for="ch in flatChapterList" 
                     :key="ch.id" 
-                    :label="ch.name" 
+                    :label="ch.label" 
                     :value="ch.id" 
                   />
                 </el-select>
@@ -877,7 +1056,26 @@
                 </el-button>
               </div>
             </div>
-            <el-table :data="filteredBookDetailQuestions" row-key="id" style="width: 100%">
+
+            <!-- 批量分配章节 -->
+            <div v-if="selectedQuestionIds.length > 0" class="batch-assign-bar">
+              <span>已选 {{ selectedQuestionIds.length }} 题</span>
+              <el-select v-model="batchAssignChapterId" placeholder="选择目标章节" style="width: 250px">
+                <el-option 
+                  v-for="ch in bookDetailChapters" 
+                  :key="ch.id" 
+                  :label="`${ch.name} (${ch.question_count}题)`" 
+                  :value="ch.id" 
+                />
+              </el-select>
+              <el-button type="primary" @click="batchAssignChapter" :loading="batchAssigning">
+                分配到章节
+              </el-button>
+              <el-button @click="selectedQuestionIds = []">取消选择</el-button>
+            </div>
+
+            <el-table :data="filteredBookDetailQuestions" row-key="id" style="width: 100%" @selection-change="handleQuestionSelectionChange">
+              <el-table-column type="selection" width="50" />
               <el-table-column prop="id" label="ID" width="80" />
               <el-table-column prop="question_code" label="题号" width="100" />
               <el-table-column label="题型" width="100">
@@ -911,7 +1109,7 @@
 import { ref, computed, onMounted } from 'vue';
 import { publicApi, adminApi } from '../api';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { Plus, Loading } from '@element-plus/icons-vue';
+import { Plus, Loading, Delete } from '@element-plus/icons-vue';
 import RichEditor from '../components/RichEditor.vue';
 
 const activeTab = ref('feedback');
@@ -999,6 +1197,53 @@ const filteredFirstCategories = computed(() => {
 const showChapterModal = ref(false);
 const editingChapter = ref({});
 
+// 顶级章节（章），用于添加"节"时选择父章节
+const topLevelChapters = computed(() => {
+  return bookDetailChapters.value.filter(ch => !ch.parent_id || ch.level === 1);
+});
+
+// 章节树形数据（用于el-table的tree模式）
+const chapterTreeData = computed(() => {
+  const chapters = bookDetailChapters.value;
+  if (!Array.isArray(chapters)) return [];
+  const topLevel = chapters.filter(ch => !ch.parent_id || ch.level === 1);
+  return topLevel.map(ch => ({
+    ...ch,
+    children: chapters.filter(sub => sub.parent_id === ch.id)
+  }));
+});
+
+// 扁平章节列表（带缩进标签，用于下拉选择）
+const flatChapterList = computed(() => {
+  const chapters = bookDetailChapters.value;
+  if (!Array.isArray(chapters)) return [];
+  const result = [];
+  const topLevel = chapters.filter(ch => !ch.parent_id || ch.level === 1);
+  topLevel.forEach(ch => {
+    result.push({ id: ch.id, label: ch.name });
+    chapters.filter(sub => sub.parent_id === ch.id).forEach(sub => {
+      result.push({ id: sub.id, label: `  └ ${sub.name}` });
+    });
+  });
+  return result;
+});
+
+// 获取章节题目数量
+const getChapterQuestionCount = (chapterId) => {
+  const questions = Array.isArray(bookDetailQuestions.value) ? bookDetailQuestions.value : [];
+  return questions.filter(q => q.chapterId === chapterId).length;
+};
+
+// 切换章节类型（章/节）
+const onChapterTypeChange = (type) => {
+  if (type === 'chapter') {
+    editingChapter.value.parent_id = null;
+    editingChapter.value.level = 1;
+  } else {
+    editingChapter.value.level = 2;
+  }
+};
+
 // Create Category State
 const showCreateCategoryModal = ref(false);
 const newCategory = ref({ name: '', sort: 0 });
@@ -1041,6 +1286,37 @@ const handleFeedbackSelectionChange = (val) => {
 
 const handleQuestionSelectionChange = (val) => {
   selectedQuestionIds.value = val.map(v => v.id);
+};
+
+// 批量分配题目到章节
+const batchAssignChapterId = ref(null);
+const batchAssigning = ref(false);
+
+const batchAssignChapter = async () => {
+  if (!batchAssignChapterId.value) {
+    ElMessage.warning('请选择目标章节');
+    return;
+  }
+  if (selectedQuestionIds.value.length === 0) {
+    ElMessage.warning('请先选择题目');
+    return;
+  }
+
+  batchAssigning.value = true;
+  try {
+    const res = await publicApi.batchAssignChapter({
+      questionIds: selectedQuestionIds.value,
+      chapterId: batchAssignChapterId.value
+    });
+    ElMessage.success(`已将 ${selectedQuestionIds.value.length} 题分配到章节`);
+    selectedQuestionIds.value = [];
+    batchAssignChapterId.value = null;
+    await loadBookDetailData();
+  } catch (e) {
+    ElMessage.error('分配失败: ' + (e.message || '未知错误'));
+  } finally {
+    batchAssigning.value = false;
+  }
 };
 
 const selectFeedback = (row) => {
@@ -1166,11 +1442,15 @@ const fetchCategories = async () => {
 };
 
 // 加载一级分类（用于题目编辑弹窗）
-const loadFirstCategories = async () => {
+const loadFirstCategories = async (retryCount = 2) => {
   try {
     const res = await publicApi.getPublicCategories({ level: 1 });
     firstCategories.value = res.data || [];
   } catch (e) {
+    if (retryCount > 0) {
+      await new Promise(r => setTimeout(r, 1000));
+      return loadFirstCategories(retryCount - 1);
+    }
     console.error('加载一级分类失败:', e);
   }
 };
@@ -1481,11 +1761,13 @@ const filteredBooks = computed(() => {
 
 // 书籍详情中的筛选后题目列表
 const filteredBookDetailQuestions = computed(() => {
+    const questions = bookDetailQuestions.value;
+    if (!Array.isArray(questions)) return [];
     if (!bookDetailChapterId.value) {
-        return bookDetailQuestions.value;
+        return questions;
     }
     // 使用 == 进行宽松比较，避免字符串和数字类型不匹配
-    return bookDetailQuestions.value.filter(q => q.chapterId == bookDetailChapterId.value);
+    return questions.filter(q => q.chapterId == bookDetailChapterId.value);
 });
 
 // 获取题型标签
@@ -1828,7 +2110,8 @@ const loadBookDetailData = async () => {
             bookId: currentBook.value.id,
             pageSize: 1000 
         });
-        bookDetailQuestions.value = questionsRes.data?.list || questionsRes.data || [];
+        const questionsData = questionsRes.data?.list || questionsRes.data || [];
+        bookDetailQuestions.value = Array.isArray(questionsData) ? questionsData : [];
     } catch (e) {
         console.error('加载书籍详情失败:', e);
         ElMessage.error('加载书籍详情失败');
@@ -1847,12 +2130,29 @@ const closeBookDetail = () => {
 };
 
 // 在书籍详情中添加章节
+
 const addChapterInDetail = () => {
     editingChapter.value = { 
         name: '', 
         sort_order: 0, 
         book_id: currentBook.value.id,
-        bookId: currentBook.value.id
+        bookId: currentBook.value.id,
+        chapterType: 'chapter',
+        level: 1,
+        parent_id: null
+    };
+    showChapterModal.value = true;
+};
+
+const addSubChapter = (parentChapter) => {
+    editingChapter.value = { 
+        name: '', 
+        sort_order: 0, 
+        book_id: currentBook.value.id,
+        bookId: currentBook.value.id,
+        chapterType: 'section',
+        level: 2,
+        parent_id: parentChapter.id
     };
     showChapterModal.value = true;
 };
@@ -1866,7 +2166,8 @@ const editChapterInDetail = (chapter) => {
         book_id: chapter.book_id || currentBook.value.id,
         bookId: chapter.book_id || currentBook.value.id,
         parent_id: chapter.parent_id,
-        level: chapter.level
+        level: chapter.level,
+        chapterType: (!chapter.parent_id || chapter.level === 1) ? 'chapter' : 'section'
     };
     showChapterModal.value = true;
 };
@@ -2152,13 +2453,24 @@ const saveChapter = async () => {
             ElMessage.error('无法确定所属书籍');
             return;
         }
+
+        if (!editingChapter.value.name) {
+            ElMessage.warning('请输入章节名称');
+            return;
+        }
+
+        // 如果是"节"，必须选择父章节
+        if (editingChapter.value.chapterType === 'section' && !editingChapter.value.parent_id) {
+            ElMessage.warning('请选择所属的章');
+            return;
+        }
         
         const data = {
             name: editingChapter.value.name,
             sort_order: editingChapter.value.sort_order || 0,
             book_id: bookId,
-            parent_id: editingChapter.value.parent_id || null,
-            level: editingChapter.value.level || 1
+            parent_id: editingChapter.value.chapterType === 'section' ? editingChapter.value.parent_id : null,
+            level: editingChapter.value.chapterType === 'section' ? 2 : 1
         };
         
         console.log('保存章节数据:', data);
@@ -2261,6 +2573,7 @@ onMounted(() => {
 const loadingChapterQuestions = ref(false);
 
 // Import State
+const importMethod = ref(null); // 'simple' | 'excel' | 'json' | null
 const importSubject = ref('politics');
 const importFiles = ref([]);
 const importing = ref(false);
@@ -2499,6 +2812,262 @@ const startBatchImport = async () => {
   ElMessage.success('批量导入完成');
 };
 
+// ============ 简单导入 ============
+const simpleFile = ref(null);
+const simpleFileList = ref([]);
+const simpleImporting = ref(false);
+const simpleResult = ref(null);
+const simpleBatchItems = ref([]);
+const simpleBatchResults = ref([]);
+const showSimpleConfigDialog = ref(false);
+const simpleConfiguring = ref(false);
+const simpleChapterTempIdCounter = ref(1);
+
+const simpleConfigForm = ref({
+  bookType: 'book',
+  subject: '',
+  firstCategoryId: null,
+  secondCategoryId: null,
+  thirdCategoryId: null,
+  firstCategory: '',
+  secondCategory: '',
+  thirdCategory: '',
+  chapters: [],
+  assignAll: false,
+  assignToChapterId: ''
+});
+
+// 简单导入 - 分类联动数据
+const simpleFirstCategories = ref([]);
+const simpleSecondCategories = ref([]);
+const simpleThirdCategories = ref([]);
+
+const onSimpleSubjectChange = async (subjectVal) => {
+  simpleConfigForm.value.firstCategoryId = null;
+  simpleConfigForm.value.secondCategoryId = null;
+  simpleConfigForm.value.thirdCategoryId = null;
+  simpleConfigForm.value.firstCategory = '';
+  simpleConfigForm.value.secondCategory = '';
+  simpleConfigForm.value.thirdCategory = '';
+  simpleSecondCategories.value = [];
+  simpleThirdCategories.value = [];
+  if (subjectVal) {
+    try {
+      const res = await publicApi.getPublicCategories({ subject: subjectVal, level: 1 });
+      simpleFirstCategories.value = res.data || [];
+    } catch (e) {
+      simpleFirstCategories.value = [];
+    }
+  } else {
+    simpleFirstCategories.value = [];
+  }
+};
+
+const onSimpleFirstCategoryChange = async (catId) => {
+  simpleConfigForm.value.secondCategoryId = null;
+  simpleConfigForm.value.thirdCategoryId = null;
+  simpleConfigForm.value.secondCategory = '';
+  simpleConfigForm.value.thirdCategory = '';
+  simpleThirdCategories.value = [];
+  if (catId) {
+    simpleConfigForm.value.firstCategory = '';
+    try {
+      const res = await publicApi.getPublicCategories({ parentId: catId, level: 2 });
+      simpleSecondCategories.value = res.data || [];
+    } catch (e) {
+      simpleSecondCategories.value = [];
+    }
+  } else {
+    simpleSecondCategories.value = [];
+  }
+};
+
+const onSimpleSecondCategoryChange = async (catId) => {
+  simpleConfigForm.value.thirdCategoryId = null;
+  simpleConfigForm.value.thirdCategory = '';
+  if (catId) {
+    simpleConfigForm.value.secondCategory = '';
+    try {
+      const res = await publicApi.getPublicCategories({ parentId: catId, level: 3 });
+      simpleThirdCategories.value = res.data || [];
+    } catch (e) {
+      simpleThirdCategories.value = [];
+    }
+  } else {
+    simpleThirdCategories.value = [];
+  }
+};
+
+const handleSimpleFileChange = (file) => {
+  const ext = file.name.toLowerCase();
+  if (!ext.endsWith('.xlsx') && !ext.endsWith('.xls')) {
+    ElMessage.error('只支持 .xlsx 和 .xls 格式');
+    return false;
+  }
+  // 从文件名自动生成题库名称（去掉扩展名）
+  const bookTitle = file.name.replace(/\.(xlsx|xls)$/i, '').trim();
+  simpleBatchItems.value.push({
+    file: file.raw,
+    fileName: file.name,
+    bookTitle: bookTitle
+  });
+  simpleBatchResults.value = [];
+  simpleFileList.value = [...simpleFileList.value, file];
+};
+
+const handleSimpleFileRemove = (file) => {
+  const idx = simpleBatchItems.value.findIndex(i => i.fileName === file.name);
+  if (idx >= 0) simpleBatchItems.value.splice(idx, 1);
+  simpleFileList.value = simpleFileList.value.filter(f => f.name !== file.name);
+};
+
+const removeSimpleBatchItem = (index) => {
+  const removed = simpleBatchItems.value.splice(index, 1)[0];
+  simpleFileList.value = simpleFileList.value.filter(f => f.name !== removed.fileName);
+};
+
+const startSimpleImport = async () => {
+  if (simpleBatchItems.value.length === 0) {
+    ElMessage.warning('请先上传Excel文件');
+    return;
+  }
+
+  simpleImporting.value = true;
+  simpleBatchResults.value = [];
+  
+  for (const item of simpleBatchItems.value) {
+    try {
+      const formData = new FormData();
+      formData.append('file', item.file);
+      formData.append('bookTitle', item.bookTitle || '未命名题库');
+      if (simpleConfigForm.value.subject) formData.append('subject', simpleConfigForm.value.subject);
+      if (simpleConfigForm.value.firstCategoryId) formData.append('firstCategoryId', simpleConfigForm.value.firstCategoryId);
+      if (simpleConfigForm.value.secondCategoryId) formData.append('secondCategoryId', simpleConfigForm.value.secondCategoryId);
+      if (simpleConfigForm.value.thirdCategoryId) formData.append('thirdCategoryId', simpleConfigForm.value.thirdCategoryId);
+
+      const res = await publicApi.simpleImport(formData);
+      if (res.code === 0) {
+        simpleBatchResults.value.push({
+          fileName: item.fileName,
+          success: true,
+          insertedCount: res.data.insertedCount,
+          totalRows: res.data.totalRows,
+          bookId: res.data.bookId,
+          bookName: res.data.bookName
+        });
+      } else {
+        simpleBatchResults.value.push({
+          fileName: item.fileName,
+          success: false,
+          error: res.message || '导入失败'
+        });
+      }
+    } catch (error) {
+      simpleBatchResults.value.push({
+        fileName: item.fileName,
+        success: false,
+        error: error.response?.data?.message || error.message
+      });
+    }
+  }
+
+  const successCount = simpleBatchResults.value.filter(r => r.success).length;
+  const totalInserted = simpleBatchResults.value.reduce((sum, r) => sum + (r.insertedCount || 0), 0);
+  ElMessage.success(`批量导入完成：${successCount}/${simpleBatchItems.value.length} 个文件成功，共 ${totalInserted} 题`);
+
+  simpleImporting.value = false;
+};
+
+const resetSimpleImport = () => {
+  simpleFile.value = null;
+  simpleFileList.value = [];
+  simpleResult.value = null;
+  simpleBatchItems.value = [];
+  simpleBatchResults.value = [];
+  simpleConfigForm.value = {
+    bookType: 'book', subject: '',
+    firstCategoryId: null, secondCategoryId: null, thirdCategoryId: null,
+    firstCategory: '', secondCategory: '', thirdCategory: '',
+    chapters: [], assignAll: false, assignToChapterId: ''
+  };
+  simpleFirstCategories.value = [];
+  simpleSecondCategories.value = [];
+  simpleThirdCategories.value = [];
+};
+
+const addSimpleChapter = () => {
+  simpleConfigForm.value.chapters.push({
+    tempId: `ch_${simpleChapterTempIdCounter.value++}`,
+    name: '',
+    level: simpleConfigForm.value.chapters.length === 0 ? 1 : 2,
+    parentId: '',
+    sortOrder: simpleConfigForm.value.chapters.length,
+    questionIds: []
+  });
+};
+
+const submitSimpleConfigure = async () => {
+  if (!simpleResult.value?.bookId) {
+    ElMessage.error('请先完成题目导入');
+    return;
+  }
+  if (!simpleConfigForm.value.bookTitle) {
+    ElMessage.warning('请输入题库名称');
+    return;
+  }
+
+  // 如果有手动输入的新分类名（未选择已有分类时），通过configureBook创建
+  const needConfigureCategories = !simpleConfigForm.value.firstCategoryId && simpleConfigForm.value.firstCategory;
+
+  simpleConfiguring.value = true;
+  try {
+    const configureData = {
+      bookId: simpleResult.value.bookId,
+      bookTitle: simpleConfigForm.value.bookTitle,
+      bookType: simpleConfigForm.value.bookType,
+      chapters: simpleConfigForm.value.chapters.filter(ch => ch.name),
+      assignAll: simpleConfigForm.value.assignAll,
+      assignToChapterId: simpleConfigForm.value.assignToChapterId
+    };
+
+    // 只在有手动输入分类名时才传分类参数
+    if (needConfigureCategories) {
+      configureData.firstCategory = simpleConfigForm.value.firstCategory;
+      configureData.secondCategory = simpleConfigForm.value.secondCategory;
+      configureData.thirdCategory = simpleConfigForm.value.thirdCategory;
+    }
+
+    const res = await publicApi.configureBook(configureData);
+
+    if (res.code === 0) {
+      ElMessage.success('章节配置完成');
+      showSimpleConfigDialog.value = false;
+      simpleResult.value = null;
+      simpleConfigForm.value = {
+        bookTitle: '', bookType: 'book', subject: '',
+        firstCategoryId: null, secondCategoryId: null, thirdCategoryId: null,
+        firstCategory: '', secondCategory: '', thirdCategory: '',
+        chapters: [], assignAll: false, assignToChapterId: ''
+      };
+      simpleFirstCategories.value = [];
+      simpleSecondCategories.value = [];
+      simpleThirdCategories.value = [];
+      await loadBooks();
+    } else {
+      ElMessage.error(res.message || '配置失败');
+    }
+  } catch (error) {
+    ElMessage.error('配置失败: ' + (error.response?.data?.message || error.message));
+  } finally {
+    simpleConfiguring.value = false;
+  }
+};
+
+const downloadSimpleTemplate = () => {
+  const token = localStorage.getItem('admin_token');
+  window.open(`/api/admin/question-bank/simple-import-template?token=${token}`, '_blank');
+};
+
 // ============ Excel导入 ============
 const excelImportMode = ref('existing');
 const excelBookId = ref(null);
@@ -2513,6 +3082,8 @@ const excelPreviewing = ref(false);
 const excelPreviewData = ref(null);
 const excelImporting = ref(false);
 const excelImportResult = ref(null);
+const excelBatchItems = ref([]);
+const excelBatchResults = ref([]);
 
 const handleExcelFileChange = (file) => {
   const ext = file.name.toLowerCase();
@@ -2520,120 +3091,147 @@ const handleExcelFileChange = (file) => {
     ElMessage.error('只支持 .xlsx 和 .xls 格式');
     return false;
   }
-  excelFile.value = file.raw;
-  excelPreviewData.value = null;
-  excelImportResult.value = null;
-  excelFileList.value = [file];
+  const bookTitle = file.name.replace(/\.(xlsx|xls)$/i, '').trim();
+  const item = {
+    file: file.raw,
+    fileName: file.name,
+    bookTitle: bookTitle,
+    totalRows: 0,
+    chapterCount: 0,
+    previewing: true,
+    previewed: false,
+    previewData: null
+  };
+  excelBatchItems.value.push(item);
+  excelFileList.value = [...excelFileList.value, file];
+  excelBatchResults.value = [];
 
-  // 自动预览（不await，el-upload on-change不支持async）
-  autoPreviewExcel();
+  // 自动预览
+  autoPreviewExcelItem(item);
 };
 
-const handleExcelFileRemove = () => {
-  excelFile.value = null;
-  excelFileList.value = [];
-  excelPreviewData.value = null;
+const handleExcelFileRemove = (file) => {
+  const idx = excelBatchItems.value.findIndex(i => i.fileName === file.name);
+  if (idx >= 0) excelBatchItems.value.splice(idx, 1);
+  excelFileList.value = excelFileList.value.filter(f => f.name !== file.name);
 };
 
-const autoPreviewExcel = async () => {
-  if (!excelFile.value) return;
+const removeExcelBatchItem = (index) => {
+  const removed = excelBatchItems.value.splice(index, 1)[0];
+  excelFileList.value = excelFileList.value.filter(f => f.name !== removed.fileName);
+};
+
+const autoPreviewExcelItem = async (item) => {
   excelPreviewing.value = true;
   try {
     const formData = new FormData();
-    formData.append('file', excelFile.value);
+    formData.append('file', item.file);
     const res = await publicApi.previewExcelImport(formData);
-    console.log('[Excel预览] 返回数据:', JSON.stringify(res).substring(0, 500));
     if (res.code === 0) {
-      excelPreviewData.value = res.data;
+      item.previewData = res.data;
+      item.totalRows = res.data.totalRows || 0;
+      item.chapterCount = res.data.chapterCount || 0;
+      item.previewed = true;
 
-      // 自动从Excel元数据填充表单
+      // 自动从Excel元数据填充题库名称
       const meta = res.data.bookMeta;
-      console.log('[Excel预览] bookMeta:', JSON.stringify(meta));
-      if (meta) {
-        if (meta.bookTitle) {
-          excelBookTitle.value = meta.bookTitle;
-        }
-        if (meta.bookType) {
-          const typeMap = { '题库': 'book', '试卷': 'exam', '知识卡': 'knowledge_card' };
-          excelBookType.value = typeMap[meta.bookType] || meta.bookType;
-        }
-        if (meta.firstCategory) {
-          excelFirstCategory.value = meta.firstCategory;
-        }
-        if (meta.secondCategory) {
-          excelSecondCategory.value = meta.secondCategory;
-        }
-        if (meta.thirdCategory) {
-          excelThirdCategory.value = meta.thirdCategory;
-        }
-
-        // 有题库标题时自动切换到"创建新题库"模式
-        if (meta.bookTitle) {
-          excelImportMode.value = 'new';
-        }
+      if (meta?.bookTitle) {
+        item.bookTitle = meta.bookTitle;
       }
-
-      ElMessage.success(`解析成功，共 ${res.data.totalRows} 行`);
     } else {
-      ElMessage.error(res.message || '预览失败');
+      item.previewed = false;
+      ElMessage.error(`${item.fileName}: ${res.message || '预览失败'}`);
     }
   } catch (error) {
-    ElMessage.error('解析失败: ' + (error.response?.data?.message || error.message));
+    item.previewed = false;
+    ElMessage.error(`${item.fileName}: 预览失败`);
   } finally {
-    excelPreviewing.value = false;
+    item.previewing = false;
+    excelPreviewing.value = excelBatchItems.value.some(i => i.previewing);
   }
+};
+
+const autoPreviewExcel = async () => {
+  // 保留兼容，但批量模式由 autoPreviewExcelItem 处理
 };
 
 const previewExcelFile = autoPreviewExcel;
 
-const startExcelImport = async () => {
-  if (excelImportMode.value === 'existing' && !excelBookId.value) {
-    ElMessage.warning('请选择目标题库');
-    return;
-  }
-  if (excelImportMode.value === 'new' && !excelBookTitle.value) {
-    ElMessage.warning('请输入新题库名称');
-    return;
-  }
-  if (!excelFile.value) {
+const startExcelBatchImport = async () => {
+  if (excelBatchItems.value.length === 0) {
     ElMessage.warning('请先上传Excel文件');
     return;
   }
+  if (excelBatchItems.value.some(i => i.previewing)) {
+    ElMessage.warning('请等待所有文件解析完成');
+    return;
+  }
 
   try {
-    await ElMessageBox.confirm('确认导入？', '提示', { type: 'warning' });
+    await ElMessageBox.confirm(`确认批量导入 ${excelBatchItems.value.length} 个文件？`, '提示', { type: 'warning' });
   } catch { return; }
 
   excelImporting.value = true;
-  excelImportResult.value = null;
-  try {
-    const formData = new FormData();
-    formData.append('file', excelFile.value);
+  excelBatchResults.value = [];
 
-    if (excelImportMode.value === 'existing') {
-      formData.append('bookId', excelBookId.value);
-    } else {
-      formData.append('bookTitle', excelBookTitle.value);
-      formData.append('bookType', excelBookType.value);
-      if (excelFirstCategory.value) formData.append('firstCategory', excelFirstCategory.value);
-      if (excelSecondCategory.value) formData.append('secondCategory', excelSecondCategory.value);
-      if (excelThirdCategory.value) formData.append('thirdCategory', excelThirdCategory.value);
-    }
+  for (const item of excelBatchItems.value) {
+    try {
+      const formData = new FormData();
+      formData.append('file', item.file);
+      formData.append('bookTitle', item.bookTitle || '未命名题库');
+      formData.append('bookType', 'book');
+      // 如果有预览数据中的分类信息，自动填入
+      const meta = item.previewData?.bookMeta;
+      if (meta?.firstCategory) formData.append('firstCategory', meta.firstCategory);
+      if (meta?.secondCategory) formData.append('secondCategory', meta.secondCategory);
+      if (meta?.thirdCategory) formData.append('thirdCategory', meta.thirdCategory);
 
-    const res = await publicApi.importFromExcel(formData);
-    if (res.code === 0) {
-      excelImportResult.value = res.data;
-      if (res.data.insertedCount > 0) {
-        ElMessage.success(`导入成功！共 ${res.data.insertedCount} 题`);
+      const res = await publicApi.importFromExcel(formData);
+      if (res.code === 0) {
+        excelBatchResults.value.push({
+          fileName: item.fileName,
+          success: true,
+          insertedCount: res.data.insertedCount || 0,
+          totalRows: res.data.totalRows || 0
+        });
+      } else {
+        excelBatchResults.value.push({
+          fileName: item.fileName,
+          success: false,
+          error: res.message || '导入失败'
+        });
       }
-    } else {
-      ElMessage.error(res.message || '导入失败');
+    } catch (error) {
+      excelBatchResults.value.push({
+        fileName: item.fileName,
+        success: false,
+        error: error.response?.data?.message || error.message
+      });
     }
-  } catch (error) {
-    ElMessage.error('导入失败: ' + (error.response?.data?.message || error.message));
-  } finally {
-    excelImporting.value = false;
   }
+
+  const successCount = excelBatchResults.value.filter(r => r.success).length;
+  const totalInserted = excelBatchResults.value.reduce((sum, r) => sum + (r.insertedCount || 0), 0);
+  ElMessage.success(`批量导入完成：${successCount}/${excelBatchItems.value.length} 个文件成功，共 ${totalInserted} 题`);
+  excelImporting.value = false;
+};
+
+const resetExcelImport = () => {
+  excelFile.value = null;
+  excelFileList.value = [];
+  excelPreviewData.value = null;
+  excelImportResult.value = null;
+  excelBatchItems.value = [];
+  excelBatchResults.value = [];
+  excelBookTitle.value = '';
+  excelFirstCategory.value = '';
+  excelSecondCategory.value = '';
+  excelThirdCategory.value = '';
+};
+
+const startExcelImport = async () => {
+  // 兼容保留，改为调用批量导入
+  return startExcelBatchImport();
 };
 
 const downloadExcelTemplate = () => {
@@ -2856,6 +3454,18 @@ const downloadExcelTemplate = () => {
   color: #666;
   margin-bottom: 20px;
 }
+.import-section-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.import-section-header h3 {
+  margin: 0;
+}
+.import-subsection h4 {
+  margin-bottom: 8px;
+}
 .form-row {
   display: flex;
   gap: 15px;
@@ -2908,6 +3518,78 @@ const downloadExcelTemplate = () => {
 }
 .batch-item:last-child {
   border-bottom: none;
+}
+
+/* 方法选择器卡片 */
+.import-method-cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 20px;
+  margin: 20px 0;
+}
+.import-method-card {
+  border: 2px solid #e4e7ed;
+  border-radius: 12px;
+  padding: 30px 20px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  text-align: center;
+  background: #fff;
+}
+.import-method-card:hover {
+  border-color: #409eff;
+  box-shadow: 0 4px 16px rgba(64, 158, 255, 0.15);
+  transform: translateY(-2px);
+}
+.import-method-card .method-icon {
+  font-size: 36px;
+  margin-bottom: 10px;
+}
+.import-method-card .method-title {
+  font-size: 16px;
+  font-weight: bold;
+  margin-bottom: 8px;
+  color: #303133;
+}
+.import-method-card .method-desc {
+  font-size: 13px;
+  color: #909399;
+  line-height: 1.5;
+  margin-bottom: 12px;
+}
+.import-method-card .method-tag {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 20px;
+  font-size: 12px;
+  background: #ecf5ff;
+  color: #409eff;
+}
+.import-method-card .method-tag.recommended {
+  background: #f0f9eb;
+  color: #67c23a;
+}
+
+/* 章节配置行 */
+.chapter-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+/* 批量分配栏 */
+.batch-assign-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 15px;
+  background: #ecf5ff;
+  border: 1px solid #b3d8ff;
+  border-radius: 6px;
+  margin-bottom: 15px;
+  font-size: 14px;
+  color: #409eff;
 }
 
 /* 书籍详情弹窗样式 */

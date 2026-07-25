@@ -9,6 +9,79 @@ const STORAGE_PREFIX = 'membership_'
 const DAILY_PREFIX = 'membership_daily_'
 const FREE_LIMIT = 20
 
+// ========== 全局共享计数器（跨科目） ==========
+const GLOBAL_VIEW_COUNT_KEY = 'global_daily_view_count'
+const GLOBAL_VIEW_DATE_KEY = 'global_daily_view_date'
+
+/**
+ * 获取今日全局已使用次数（跨科目共享）
+ */
+export function getGlobalViewCount() {
+  const today = new Date().toISOString().split('T')[0]
+  const savedDate = uni.getStorageSync(GLOBAL_VIEW_DATE_KEY)
+  const savedCount = uni.getStorageSync(GLOBAL_VIEW_COUNT_KEY)
+  if (savedDate === today && typeof savedCount === 'number') {
+    return savedCount
+  }
+  // 新的一天，重置
+  uni.setStorageSync(GLOBAL_VIEW_DATE_KEY, today)
+  uni.setStorageSync(GLOBAL_VIEW_COUNT_KEY, 0)
+  return 0
+}
+
+/**
+ * 全局计数+1，返回加1后的计数
+ */
+export function incrementGlobalViewCount() {
+  const count = getGlobalViewCount() + 1
+  uni.setStorageSync(GLOBAL_VIEW_COUNT_KEY, count)
+  return count
+}
+
+/**
+ * 检查是否超过全局免费限制
+ */
+export function isGlobalOverLimit() {
+  return getGlobalViewCount() >= FREE_LIMIT
+}
+
+/**
+ * 获取剩余免费次数
+ */
+export function getGlobalRemainCount() {
+  return Math.max(0, FREE_LIMIT - getGlobalViewCount())
+}
+
+/**
+ * 全局计数器核心拦截函数
+ * 每次用户操作（切题/答题/看题）时调用
+ * 返回 true 表示允许操作，false 表示被拦截
+ * @param {string} subjectKey - 科目key，用于生成会员弹窗信息
+ */
+export function checkAndCountGlobal(subjectKey) {
+  // 会员无限制
+  if (hasValidMembershipLocal(subjectKey)) return { canAccess: true }
+
+  const count = incrementGlobalViewCount()
+
+  if (count > FREE_LIMIT) {
+    const subject = getSubjectConfig().find(s => s.key === subjectKey)
+    const subjectInfo = subject ? {
+      subjectKey: subject.key,
+      displayName: subject.name,
+      price: 9.9,
+      originalPrice: 29.9,
+      durationDays: 30
+    } : null
+
+    const needLogin = !hasToken()
+
+    return { canAccess: false, subjectInfo, needLogin }
+  }
+
+  return { canAccess: true }
+}
+
 // 科目配置
 const SUBJECT_CONFIG = [
   { key: 'math', name: '数学', icon: 'M', color: '#4caf50', bgColor: '#e8f5e9' },
@@ -238,20 +311,24 @@ export function checkAccess(subjectKey, questionIndex) {
 
 function checkAccessLocal(subjectKey, questionIndex) {
   const isMember = hasValidMembershipLocal(subjectKey)
+  const loggedIn = hasToken()
+
   if (isMember) {
-    return { canAccess: true, showPrompt: false, remaining: Infinity, isMember: true }
+    return { canAccess: true, showPrompt: false, remaining: Infinity, isMember: true, isLoggedIn: loggedIn }
   }
   if (questionIndex < FREE_LIMIT) {
-    return { canAccess: true, showPrompt: false, remaining: FREE_LIMIT - questionIndex, isMember: false }
+    return { canAccess: true, showPrompt: false, remaining: FREE_LIMIT - questionIndex, isMember: false, isLoggedIn: loggedIn }
   }
+
   const subject = getSubjectConfig().find(s => s.key === subjectKey)
   return {
     canAccess: false,
     showPrompt: true,
-    reason: 'free_limit_exceeded',
+    reason: loggedIn ? 'free_limit_exceeded' : 'login_required',
     freeLimit: FREE_LIMIT,
     remaining: 0,
     isMember: false,
+    isLoggedIn: loggedIn,
     subjectInfo: subject ? {
       subjectKey: subject.key,
       displayName: subject.name,

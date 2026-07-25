@@ -11,7 +11,8 @@
     </view>
 
     <!-- 会员状态卡片 -->
-    <view class="membership-card" v-if="membership">
+    <view class="membership-card" v-if="membership" :class="{ 'is-active': membership.status === 'active' }">
+      <view class="card-shine" v-if="membership.status === 'active'"></view>
       <view class="card-header">
         <view class="card-header-left">
           <text class="card-title">{{ membership.status === 'active' ? '会员已开通' : '会员已过期' }}</text>
@@ -19,6 +20,7 @@
             {{ membership.card_name || '会员' }}
           </text>
         </view>
+        <view class="card-vip-icon" v-if="membership.status === 'active'">VIP</view>
       </view>
       <view class="card-body">
         <view class="expire-info">
@@ -41,9 +43,9 @@
 
     <!-- 未开通提示 -->
     <view class="membership-card empty" v-else>
-      <view class="empty-icon">VIP</view>
+      <view class="empty-vip-icon">VIP</view>
       <text class="empty-title">暂未开通会员</text>
-      <text class="empty-desc">开通会员可畅刷全部题库</text>
+      <text class="empty-desc">开通会员可畅刷全部题库，不受每日限制</text>
       <button class="buy-btn" @tap="goToBuy">立即开通</button>
     </view>
 
@@ -128,6 +130,7 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue';
+import { onShow } from '@dcloudio/uni-app';
 import membershipApi from '@/api/membership.js';
 
 const isDarkMode = ref(false);
@@ -143,7 +146,6 @@ const remainDays = computed(() => {
 
 const isAdmin = computed(() => {
   const role = uni.getStorageSync('role');
-  console.log('membership-center role:', role, typeof role);
   return role === 1 || role === '1' || role === 'admin';
 });
 
@@ -204,6 +206,11 @@ onMounted(() => {
   const currentTheme = uni.getStorageSync('themeMode') || 'light';
   isDarkMode.value = currentTheme === 'dark';
 });
+
+// 每次页面显示时刷新数据（从购买页返回时能实时更新）
+onShow(() => {
+  loadMembership();
+});
 </script>
 
 <style scoped>
@@ -247,6 +254,33 @@ onMounted(() => {
   margin: 30rpx;
   padding: 30rpx;
   box-shadow: 0 10rpx 30rpx rgba(0, 0, 0, 0.05);
+  position: relative;
+  overflow: hidden;
+}
+
+.membership-card.is-active {
+  background: linear-gradient(135deg, #fff8f0 0%, #fff 60%);
+  border: 2rpx solid #ffe0b2;
+}
+
+.card-shine {
+  position: absolute;
+  top: -60rpx;
+  right: -60rpx;
+  width: 200rpx;
+  height: 200rpx;
+  background: radial-gradient(circle, rgba(255,152,0,0.15) 0%, transparent 70%);
+  border-radius: 50%;
+}
+
+.card-vip-icon {
+  font-size: 24rpx;
+  font-weight: 900;
+  color: #ff9800;
+  background: linear-gradient(135deg, #fff3e0, #ffe0b2);
+  padding: 8rpx 20rpx;
+  border-radius: 12rpx;
+  letter-spacing: 2rpx;
 }
 
 .membership-card.empty {
@@ -347,18 +381,23 @@ onMounted(() => {
 }
 
 .renew-btn {
-  background: #ff9800;
+  background: linear-gradient(135deg, #ff9800, #f57c00);
   color: white;
   font-size: 28rpx;
   border-radius: 16rpx;
   line-height: 80rpx;
+  box-shadow: 0 6rpx 20rpx rgba(255, 152, 0, 0.3);
 }
 
-.empty-icon {
-  font-size: 60rpx;
-  font-weight: bold;
-  color: #ff9800;
+.empty-vip-icon {
+  font-size: 72rpx;
+  font-weight: 900;
+  background: linear-gradient(135deg, #ff9800, #f57c00);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
   margin-bottom: 20rpx;
+  letter-spacing: 4rpx;
 }
 
 .empty-title {
@@ -375,12 +414,13 @@ onMounted(() => {
 }
 
 .buy-btn {
-  background: #ff9800;
+  background: linear-gradient(135deg, #ff9800, #f57c00);
   color: white;
   font-size: 28rpx;
   border-radius: 16rpx;
   line-height: 80rpx;
-  width: 200rpx;
+  width: 240rpx;
+  box-shadow: 0 6rpx 20rpx rgba(255, 152, 0, 0.3);
 }
 
 /* 功能入口 */

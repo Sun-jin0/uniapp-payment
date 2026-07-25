@@ -1,69 +1,104 @@
 <template>
-  <view class="modal-mask" v-if="visible" @tap="handleMaskTap">
+  <view class="modal-mask" v-if="visible" @tap.stop>
     <view class="modal-content" @tap.stop>
       <!-- 关闭按钮 -->
       <view class="modal-close" @tap="handleClose">
         <text class="close-x">×</text>
       </view>
 
-      <!-- 标题区 -->
-      <view class="modal-title-row">
-        <text class="modal-title">开通{{ priceInfo?.displayName || '' }}会员</text>
-      </view>
-
-      <!-- 提示文字 -->
-      <view class="tip-block">
-        <text class="tip-text">前{{ freeLimit }}题免费，开通后解锁全部题库</text>
-      </view>
-
-      <!-- 价格卡片 -->
-      <view class="price-card" v-if="priceInfo">
-        <view class="price-left">
-          <text class="price-symbol">¥</text>
-          <text class="price-num">{{ priceInfo.price }}</text>
+      <!-- 未登录模式 -->
+      <template v-if="!isLoggedIn">
+        <view class="modal-title-row">
+          <text class="modal-title">登录后继续刷题</text>
         </view>
-        <view class="price-right">
-          <text class="original-price">原价 ¥{{ priceInfo.originalPrice }}</text>
-          <text class="duration-tag">{{ priceInfo.durationDays }}天有效</text>
-        </view>
-      </view>
 
-      <!-- 权益列表 -->
-      <view class="benefit-list">
-        <view class="benefit-item">
-          <view class="benefit-dot"></view>
-          <text class="benefit-text">解锁全部{{ priceInfo?.displayName || '' }}题目</text>
+        <view class="tip-block">
+          <text class="tip-text">免费题目已用完，登录后可继续免费刷题</text>
         </view>
-        <view class="benefit-item">
-          <view class="benefit-dot"></view>
-          <text class="benefit-text">无限次刷题练习</text>
-        </view>
-        <view class="benefit-item">
-          <view class="benefit-dot"></view>
-          <text class="benefit-text">有效期{{ priceInfo?.durationDays || 30 }}天</text>
-        </view>
-      </view>
 
-      <!-- 开通按钮 -->
-      <button 
-        class="open-btn" 
-        :class="{ loading: subscribing }"
-        :disabled="subscribing"
-        @tap="handleSubscribe"
-      >
-        <text>{{ subscribing ? '处理中...' : '立即开通' }}</text>
-      </button>
+        <view class="benefit-list">
+          <view class="benefit-item">
+            <view class="benefit-dot"></view>
+            <text class="benefit-text">登录后免费刷更多题目</text>
+          </view>
+          <view class="benefit-item">
+            <view class="benefit-dot"></view>
+            <text class="benefit-text">开通会员解锁全部题库</text>
+          </view>
+          <view class="benefit-item">
+            <view class="benefit-dot"></view>
+            <text class="benefit-text">记录学习进度，随时继续</text>
+          </view>
+        </view>
 
-      <view class="bottom-note">
-        <text>支付后即时生效</text>
-      </view>
+        <button class="open-btn login-btn" @tap="handleLogin">
+          <text>立即登录</text>
+        </button>
+
+        <view class="bottom-note">
+          <text>登录后即可继续刷题</text>
+        </view>
+      </template>
+
+      <!-- 已登录/会员模式 -->
+      <template v-else>
+        <view class="modal-title-row">
+          <text class="modal-title">开通{{ priceInfo?.displayName || '' }}会员</text>
+        </view>
+
+        <view class="tip-block">
+          <text class="tip-text">免费题目已用完，开通会员解锁全部题库</text>
+        </view>
+
+        <!-- 价格卡片 -->
+        <view class="price-card" v-if="priceInfo">
+          <view class="price-left">
+            <text class="price-symbol">¥</text>
+            <text class="price-num">{{ priceInfo.price }}</text>
+          </view>
+          <view class="price-right">
+            <text class="original-price">原价 ¥{{ priceInfo.originalPrice }}</text>
+            <text class="duration-tag">{{ priceInfo.durationDays }}天有效</text>
+          </view>
+        </view>
+
+        <!-- 权益列表 -->
+        <view class="benefit-list">
+          <view class="benefit-item">
+            <view class="benefit-dot"></view>
+            <text class="benefit-text">解锁全部{{ priceInfo?.displayName || '' }}题目</text>
+          </view>
+          <view class="benefit-item">
+            <view class="benefit-dot"></view>
+            <text class="benefit-text">无限次刷题练习</text>
+          </view>
+          <view class="benefit-item">
+            <view class="benefit-dot"></view>
+            <text class="benefit-text">有效期{{ priceInfo?.durationDays || 30 }}天</text>
+          </view>
+        </view>
+
+        <!-- 开通按钮 -->
+        <button
+          class="open-btn"
+          :class="{ loading: subscribing }"
+          :disabled="subscribing"
+          @tap="handleSubscribe"
+        >
+          <text>{{ subscribing ? '处理中...' : '立即开通' }}</text>
+        </button>
+
+        <view class="bottom-note">
+          <text>支付后即时生效</text>
+        </view>
+      </template>
     </view>
   </view>
 </template>
 
 <script setup>
-import { ref } from 'vue'
-import { subscribeMembership, getFreeLimit } from '@/composables/useMembershipCheck.js'
+import { ref, computed } from 'vue'
+import { getFreeLimit } from '@/composables/useMembershipCheck.js'
 
 const props = defineProps({
   visible: {
@@ -85,51 +120,43 @@ const emit = defineEmits(['close', 'success', 'login-required'])
 const subscribing = ref(false)
 const freeLimit = getFreeLimit()
 
+const isLoggedIn = computed(() => {
+  return !!uni.getStorageSync('token')
+})
+
 const handleClose = () => {
-  emit('close')
+  // 用户点击X关闭弹窗，参数true表示需要阻止继续看题
+  emit('close', true)
 }
 
-const handleMaskTap = () => {
-  handleClose()
+const handleLogin = () => {
+  // 跳转到登录页面
+  uni.navigateTo({
+    url: '/pages/login/login',
+    success: () => {
+      // 已自行导航，参数false表示不需要navigateBack
+      emit('close', false)
+    },
+    fail: (err) => {
+      console.error('跳转登录页失败:', err)
+      emit('login-required')
+    }
+  })
 }
 
 const handleSubscribe = async () => {
-  const token = uni.getStorageSync('token')
-  if (!token) {
-    emit('login-required')
-    return
-  }
-
-  if (subscribing.value) return
-  subscribing.value = true
-
-  try {
-    const result = await subscribeMembership(props.subjectKey, props.priceInfo)
-
-    if (result.success) {
-      uni.showToast({
-        title: result.message || '开通成功',
-        icon: 'success'
-      })
-      
-      setTimeout(() => {
-        emit('success', result.data)
-      }, 1200)
-    } else {
-      uni.showToast({
-        title: result.message || '开通失败',
-        icon: 'none'
-      })
+  // 跳转到会员购买页面
+  uni.navigateTo({
+    url: '/pages/membership/membership-buy',
+    success: () => {
+      // 已自行导航，参数false表示不需要navigateBack
+      emit('close', false)
+    },
+    fail: (err) => {
+      console.error('跳转会员购买页失败:', err)
+      uni.showToast({ title: '跳转失败，请稍后重试', icon: 'none' })
     }
-  } catch (error) {
-    console.error('订阅失败:', error)
-    uni.showToast({
-      title: '开通失败，请重试',
-      icon: 'none'
-    })
-  } finally {
-    subscribing.value = false
-  }
+  })
 }
 </script>
 
@@ -140,7 +167,7 @@ const handleSubscribe = async () => {
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
+  background: rgba(0, 0, 0, 0.6);
   z-index: 9999;
   display: flex;
   align-items: flex-end;
@@ -277,7 +304,7 @@ const handleSubscribe = async () => {
 .open-btn {
   width: 100%;
   height: 88rpx;
-  background: #ff9800;
+  background: linear-gradient(135deg, #ff9800, #f57c00);
   color: #fff;
   font-size: 30rpx;
   font-weight: bold;
@@ -287,6 +314,7 @@ const handleSubscribe = async () => {
   align-items: center;
   justify-content: center;
   margin-bottom: 16rpx;
+  box-shadow: 0 6rpx 20rpx rgba(255, 152, 0, 0.3);
 }
 
 .open-btn::after {
@@ -299,6 +327,11 @@ const handleSubscribe = async () => {
 
 .open-btn[disabled] {
   opacity: 0.4;
+}
+
+.login-btn {
+  background: linear-gradient(135deg, #3b82f6, #2563eb);
+  box-shadow: 0 6rpx 20rpx rgba(59, 130, 246, 0.3);
 }
 
 .bottom-note {

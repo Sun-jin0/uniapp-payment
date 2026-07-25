@@ -295,13 +295,22 @@ exports.getQuestions = async (req, res) => {
     }
 
     let chapterRange = null;
+    let useChapterIdFilter = false;
     if (chapterId && mode !== 'wrong' && mode !== 'favorite') {
       const [chapter] = await pool.query(
         'SELECT start_index, end_index FROM public_chapters WHERE id = ?',
         [chapterId]
       );
       if (chapter.length > 0) {
-        chapterRange = chapter[0];
+        // 如果章节有有效的 start_index/end_index（非null且非0），使用范围过滤
+        const si = chapter[0].start_index;
+        const ei = chapter[0].end_index;
+        if (si != null && ei != null && (si > 0 || ei > 0)) {
+          chapterRange = chapter[0];
+        } else {
+          // 没有 start_index/end_index 或范围无效时，直接用 chapterId 过滤
+          useChapterIdFilter = true;
+        }
       }
     }
 
@@ -347,6 +356,9 @@ exports.getQuestions = async (req, res) => {
     if (chapterRange) {
       baseSql += ' AND q.sort BETWEEN ? AND ?';
       params.push(chapterRange.start_index, chapterRange.end_index);
+    } else if (useChapterIdFilter) {
+      baseSql += ' AND q.chapterId = ?';
+      params.push(parseInt(chapterId));
     }
 
     // 处理题型过滤
@@ -385,6 +397,9 @@ exports.getQuestions = async (req, res) => {
     if (chapterRange) {
       countSql += ' AND q.sort BETWEEN ? AND ?';
       countParams.push(chapterRange.start_index, chapterRange.end_index);
+    } else if (useChapterIdFilter) {
+      countSql += ' AND q.chapterId = ?';
+      countParams.push(parseInt(chapterId));
     }
     
     if (type && type !== 'null' && !isNaN(parseInt(type))) {
@@ -704,6 +719,62 @@ exports.adminDeleteChapter = async (req, res) => {
     res.json(successResponse(null, '删除成功'));
   } catch (error) {
     console.error('adminDeleteChapter error:', error);
+    res.status(500).json(errorResponse('服务器错误'));
+  }
+};
+
+/**
+ * 批量分配题目到章节
+ * POST /admin/question-bank/batch-assign-chapter
+ */
+exports.batchAssignChapter = async (req, res) => {
+  try {
+    const { questionIds, chapterId } = req.body;
+    if (!questionIds || !Array.isArray(questionIds) || questionIds.length === 0) {
+      return res.json(errorResponse('请选择题目'));
+    }
+    if (!chapterId) {
+      return res.json(errorResponse('请选择目标章节'));
+    }
+
+    // 验证章节存在
+    const [chapter] = await pool.query('SELECT id, book_id FROM public_chapters WHERE id = ?', [chapterId]);
+    if (chapter.length === 0) {
+      return res.json(errorResponse('目标章节不存在'));
+    }
+    const bookId = chapter[0].book_id;
+
+    // 批量更新题目的chapterId和eid
+    const placeholders = questionIds.map(() => '?').join(',');
+    const [result] = await pool.query(
+      `UPDATE public_questions SET chapterId = ?, eid = ? WHERE id IN (${placeholders})`,
+      [chapterId, chapterId, ...questionIds]
+    );
+
+    // 更新该书所有章节的question_count
+    await pool.query(`
+      UPDATE public_chapters c
+      INNER JOIN (
+        SELECT chapterId, COUNT(*) as cnt FROM public_questions
+        WHERE bookId = ? AND chapterId IS NOT NULL
+        GROUP BY chapterId
+      ) sub ON c.id = sub.chapterId
+      SET c.question_count = sub.cnt
+    `, [bookId]);
+
+    // 将没有题目的章节计数设为0
+    await pool.query(`
+      UPDATE public_chapters c
+      LEFT JOIN (
+        SELECT DISTINCT chapterId FROM public_questions WHERE chapterId IS NOT NULL AND bookId = ?
+      ) sub ON c.id = sub.chapterId
+      SET c.question_count = 0
+      WHERE c.book_id = ? AND sub.chapterId IS NULL AND c.question_count > 0
+    `, [bookId, bookId]);
+
+    res.json(successResponse({ updated: result.affectedRows }, `已分配 ${result.affectedRows} 题`));
+  } catch (error) {
+    console.error('batchAssignChapter error:', error);
     res.status(500).json(errorResponse('服务器错误'));
   }
 };
@@ -1036,7 +1107,7 @@ exports.adminSearchQuestions = async (req, res) => {
       params.push(bookId);
     }
 
-    // 根据章节范围筛选（使用 start_index 和 end_index）
+    // 根据章节筛选
     if (chapterId) {
       // 先查询章节的范围
       const [chapterRows] = await pool.query(
@@ -1045,8 +1116,17 @@ exports.adminSearchQuestions = async (req, res) => {
       );
       if (chapterRows.length > 0) {
         const chapter = chapterRows[0];
-        sql += ' AND q.sort BETWEEN ? AND ?';
-        params.push(chapter.start_index, chapter.end_index);
+        const si = chapter.start_index;
+        const ei = chapter.end_index;
+        // 如果有有效的 start_index/end_index（非null且非0），使用范围过滤
+        if (si != null && ei != null && (si > 0 || ei > 0)) {
+          sql += ' AND q.sort BETWEEN ? AND ?';
+          params.push(si, ei);
+        } else {
+          // 否则直接用 chapterId 过滤
+          sql += ' AND q.chapterId = ?';
+          params.push(parseInt(chapterId));
+        }
       }
     }
 
@@ -1085,7 +1165,7 @@ exports.adminSearchQuestions = async (req, res) => {
       countSql += ' AND q.bookId = ?';
       countParams.push(bookId);
     }
-    // 根据章节范围筛选（使用 start_index 和 end_index）
+    // 根据章节筛选（计数查询）
     if (chapterId) {
       // 先查询章节的范围
       const [chapterRowsForCount] = await pool.query(
@@ -1094,8 +1174,17 @@ exports.adminSearchQuestions = async (req, res) => {
       );
       if (chapterRowsForCount.length > 0) {
         const chapterForCount = chapterRowsForCount[0];
-        countSql += ' AND q.sort BETWEEN ? AND ?';
-        countParams.push(chapterForCount.start_index, chapterForCount.end_index);
+        const si = chapterForCount.start_index;
+        const ei = chapterForCount.end_index;
+        // 如果有有效的 start_index/end_index（非null且非0），使用范围过滤
+        if (si != null && ei != null && (si > 0 || ei > 0)) {
+          countSql += ' AND q.sort BETWEEN ? AND ?';
+          countParams.push(si, ei);
+        } else {
+          // 否则直接用 chapterId 过滤
+          countSql += ' AND q.chapterId = ?';
+          countParams.push(parseInt(chapterId));
+        }
       }
     }
     // 使用 firstCategoryId 和 secondCategoryId 精确匹配
@@ -1351,21 +1440,63 @@ exports.adminUpdateQuestion = async (req, res) => {
 
     const optionsStr = typeof options === 'string' ? options : JSON.stringify(options);
     
+    // 获取修改前的题目信息，用于检测章节变化
+    const [oldQuestion] = await pool.query(
+      'SELECT bookId, chapterId FROM public_questions WHERE id = ?',
+      [id]
+    );
+    const oldBookId = oldQuestion.length > 0 ? oldQuestion[0].bookId : null;
+    const oldChapterId = oldQuestion.length > 0 ? oldQuestion[0].chapterId : null;
+
+    // 同步更新 chapterId 和 eid，确保章节过滤查询正确
     await pool.query(
       `UPDATE public_questions SET 
         title = ?, type = ?, options = ?, answer = ?, 
-        explanation = ?, bookId = ?, chapterId = ?, sort = ?, 
+        explanation = ?, bookId = ?, chapterId = ?, eid = ?, sort = ?, 
         year = ?, status = ?, score = ?, pic_url = ?,
         difficulty = ?, mnemonic = ?, question_source = ?, isKnowledgeCard = ?,
         updatedAt = NOW()
        WHERE id = ?`,
       [
         title, type, optionsStr, answer, explanation, 
-        bookId, chapterId, sort, year, status, score, pic_url,
+        bookId, chapterId, chapterId, sort, year, status, score, pic_url,
         difficulty || 3, mnemonic, question_source, isKnowledgeCard || 0,
         id
       ]
     );
+    
+    // 如果章节或书籍发生了变化，更新相关章节的 question_count
+    const chapterChanged = String(oldChapterId) !== String(chapterId);
+    const bookChanged = String(oldBookId) !== String(bookId);
+    const effectiveBookId = bookId || oldBookId;
+    if ((chapterChanged || bookChanged) && effectiveBookId) {
+      // 需要更新的书籍列表（新旧书籍都要更新）
+      const bookIdsToUpdate = [effectiveBookId];
+      if (bookChanged && oldBookId) bookIdsToUpdate.push(oldBookId);
+      
+      for (const bid of bookIdsToUpdate) {
+        // 更新该书所有章节的 question_count
+        await pool.query(`
+          UPDATE public_chapters c
+          INNER JOIN (
+            SELECT chapterId, COUNT(*) as cnt FROM public_questions
+            WHERE bookId = ? AND chapterId IS NOT NULL
+            GROUP BY chapterId
+          ) sub ON c.id = sub.chapterId
+          SET c.question_count = sub.cnt
+        `, [bid]);
+
+        // 将没有题目的章节计数设为0
+        await pool.query(`
+          UPDATE public_chapters c
+          LEFT JOIN (
+            SELECT DISTINCT chapterId FROM public_questions WHERE chapterId IS NOT NULL AND bookId = ?
+          ) sub ON c.id = sub.chapterId
+          SET c.question_count = 0
+          WHERE c.book_id = ? AND sub.chapterId IS NULL AND c.question_count > 0
+        `, [bid, bid]);
+      }
+    }
     
     res.json(successResponse(null, '更新成功'));
   } catch (error) {
@@ -2130,11 +2261,14 @@ exports.getBookChapters = async (req, res) => {
     // 修复：如果题目 sort 都是 0，这里会统计错误。
     // 但目前逻辑依赖于 sort 字段。如果数据不正确，我们需要先确保 sort 字段已正确填充。
     // 为了兼容性，我们先保留逻辑，并在发现 0/0 时提示用户可能需要重新结构化。
+    // 使用条件JOIN：有有效start_index/end_index的章节用sort范围匹配，否则用chapterId匹配
     const [chapterStats] = await pool.query(
       `SELECT c.id, COUNT(DISTINCT ar.questionId) as doneCount, 
               COUNT(DISTINCT CASE WHEN ar.isCorrect = 1 THEN ar.questionId END) as correctCount
        FROM public_chapters c
-       JOIN public_questions q ON q.bookId = c.book_id AND q.sort BETWEEN c.start_index AND c.end_index
+       JOIN public_questions q ON q.bookId = c.book_id 
+         AND ((c.start_index > 0 OR c.end_index > 0) AND q.sort BETWEEN c.start_index AND c.end_index
+              OR ((c.start_index = 0 OR c.start_index IS NULL) AND (c.end_index = 0 OR c.end_index IS NULL) AND q.chapterId = c.id))
        JOIN public_answer_records ar ON q.id = ar.questionId AND ar.userId = ?
        WHERE c.book_id = ?
        GROUP BY c.id`,

@@ -501,13 +501,6 @@ const closeCollectionPopup = () => {
 </script>
 
 <style lang="scss" scoped>
-/* 原生模板广告容器 */
-.ad-container {
-  margin: 20rpx 24rpx;
-  background: #fff;
-  border-radius: 16rpx;
-  overflow: hidden;
-}
 
 .container {
   height: 100vh;

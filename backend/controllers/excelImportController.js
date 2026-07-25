@@ -299,7 +299,21 @@ exports.importFromExcel = async (req, res) => {
         const chapterL3 = col(row, ['章节三级', 'chapter_l3', 'chapterL3']);
 
         // 根据章节名称自动创建章节并获取eid
-        let resolvedEid = eid ? parseInt(eid) : null;
+        let resolvedEid = null;
+        // 如果Excel中有eid列，先验证该章节是否存在
+        if (eid) {
+          const parsedEid = parseInt(eid);
+          if (!isNaN(parsedEid)) {
+            const [existCh] = await pool.query(
+              'SELECT id FROM public_chapters WHERE id = ? LIMIT 1',
+              [parsedEid]
+            );
+            if (existCh.length > 0) {
+              resolvedEid = parsedEid;
+            }
+            // eid不存在时，不清零，继续尝试从章节名称创建
+          }
+        }
         if (!resolvedEid && (chapterL1 || chapterL2 || chapterL3)) {
           const chapterKey = `${chapterL1}/${chapterL2}/${chapterL3}`;
           if (chapterCache[chapterKey]) {
@@ -523,6 +537,72 @@ exports.importFromExcel = async (req, res) => {
     if (questions.length > 0) {
       const result = await PublicQuestion.bulkCreateBatched(questions);
       insertedCount = result.affectedRows;
+    }
+
+    // 导入成功后，更新章节的题目计数
+    if (insertedCount > 0 && targetBookId) {
+      try {
+        // 更新叶子章节的 question_count（直接关联题目的章节）
+        await pool.query(`
+          UPDATE public_chapters c
+          INNER JOIN (
+            SELECT chapterId, COUNT(*) as cnt FROM public_questions 
+            WHERE bookId = ? GROUP BY chapterId
+          ) sub ON c.id = sub.chapterId
+          SET c.question_count = sub.cnt
+        `, [targetBookId]);
+
+        // 没有直接关联题目的章节设为0
+        await pool.query(`
+          UPDATE public_chapters SET question_count = 0
+          WHERE book_id = ? AND id NOT IN (
+            SELECT DISTINCT chapterId FROM public_questions WHERE chapterId IS NOT NULL AND bookId = ?
+          )
+        `, [targetBookId, targetBookId]);
+
+        // 更新父级章节的 question_count（汇总子章节数量）- 使用 JOIN 避免 MySQL 子查询限制
+        // 先处理 level 3 -> level 2
+        await pool.query(`
+          UPDATE public_chapters pc
+          INNER JOIN (
+            SELECT parent_id, SUM(question_count) as total 
+            FROM public_chapters WHERE book_id = ? AND level = 3 AND parent_id IS NOT NULL GROUP BY parent_id
+          ) sub ON pc.id = sub.parent_id
+          SET pc.question_count = pc.question_count + sub.total
+          WHERE pc.book_id = ? AND pc.level = 2
+        `, [targetBookId, targetBookId]);
+
+        // 再处理 level 2 -> level 1
+        await pool.query(`
+          UPDATE public_chapters pc
+          INNER JOIN (
+            SELECT parent_id, SUM(question_count) as total 
+            FROM public_chapters WHERE book_id = ? AND level = 2 AND parent_id IS NOT NULL GROUP BY parent_id
+          ) sub ON pc.id = sub.parent_id
+          SET pc.question_count = pc.question_count + sub.total
+          WHERE pc.book_id = ? AND pc.level = 1
+        `, [targetBookId, targetBookId]);
+
+        // 更新章节的 start_index / end_index
+        const [chapters] = await pool.query(
+          'SELECT id FROM public_chapters WHERE book_id = ? ORDER BY sort_order ASC, id ASC',
+          [targetBookId]
+        );
+        for (const chapter of chapters) {
+          const [rangeResult] = await pool.query(
+            'SELECT MIN(sort) as minSort, MAX(sort) as maxSort FROM public_questions WHERE chapterId = ?',
+            [chapter.id]
+          );
+          if (rangeResult[0] && rangeResult[0].minSort !== null) {
+            await pool.query(
+              'UPDATE public_chapters SET start_index = ?, end_index = ? WHERE id = ?',
+              [rangeResult[0].minSort, rangeResult[0].maxSort, chapter.id]
+            );
+          }
+        }
+      } catch (countErr) {
+        console.warn('更新章节计数失败:', countErr.message);
+      }
     }
 
     // 清理临时文件
@@ -953,6 +1033,679 @@ exports.previewExcelImport = async (req, res) => {
   } catch (error) {
     console.error('Preview Excel error:', error);
     res.status(500).json({ code: 1, message: `预览失败: ${error.message}` });
+  }
+};
+
+/**
+ * 重新计算指定题库（或所有题库）的章节题目计数
+ * POST /admin/question-bank/recalculate-chapter-counts
+ * body: { bookId?: number }  不传则重算所有题库
+ */
+exports.recalculateChapterCounts = async (req, res) => {
+  try {
+    const { bookId } = req.body;
+    const bookFilter = bookId ? parseInt(bookId) : null;
+    const bookWhere = bookFilter ? ' WHERE book_id = ?' : '';
+    const bookParams = bookFilter ? [bookFilter] : [];
+
+    // 1. 直接统计每个章节的题目数
+    if (bookFilter) {
+      await pool.query(`
+        UPDATE public_chapters c
+        INNER JOIN (
+          SELECT chapterId, COUNT(*) as cnt FROM public_questions 
+          WHERE bookId = ? GROUP BY chapterId
+        ) sub ON c.id = sub.chapterId
+        SET c.question_count = sub.cnt
+      `, [bookFilter]);
+
+      // 没有直接关联题目的章节设为0
+      await pool.query(`
+        UPDATE public_chapters SET question_count = 0
+        WHERE book_id = ? AND id NOT IN (
+          SELECT DISTINCT chapterId FROM public_questions WHERE chapterId IS NOT NULL AND bookId = ?
+        )
+      `, [bookFilter, bookFilter]);
+    } else {
+      await pool.query(`
+        UPDATE public_chapters c
+        INNER JOIN (
+          SELECT chapterId, COUNT(*) as cnt FROM public_questions 
+          WHERE chapterId IS NOT NULL GROUP BY chapterId
+        ) sub ON c.id = sub.chapterId
+        SET c.question_count = sub.cnt
+      `);
+
+      await pool.query(`
+        UPDATE public_chapters SET question_count = 0
+        WHERE id NOT IN (
+          SELECT DISTINCT chapterId FROM public_questions WHERE chapterId IS NOT NULL
+        )
+      `);
+    }
+
+    // 2. 更新父级章节的 question_count（汇总子章节数量）- 使用 JOIN 避免 MySQL 子查询限制
+    // level 3 -> level 2
+    await pool.query(`
+      UPDATE public_chapters pc
+      INNER JOIN (
+        SELECT parent_id, SUM(question_count) as total 
+        FROM public_chapters${bookWhere.replace('WHERE', 'WHERE level = 3 AND parent_id IS NOT NULL AND')} 
+        ${bookFilter ? 'WHERE level = 3 AND parent_id IS NOT NULL AND book_id = ? GROUP BY parent_id' : 'WHERE level = 3 AND parent_id IS NOT NULL GROUP BY parent_id'}
+      ) sub ON pc.id = sub.parent_id
+      SET pc.question_count = pc.question_count + sub.total
+      WHERE pc.level = 2${bookFilter ? ' AND pc.book_id = ?' : ''}
+    `, bookFilter ? [bookFilter, bookFilter] : []);
+
+    // level 2 -> level 1
+    await pool.query(`
+      UPDATE public_chapters pc
+      INNER JOIN (
+        SELECT parent_id, SUM(question_count) as total 
+        FROM public_chapters 
+        ${bookFilter ? 'WHERE level = 2 AND parent_id IS NOT NULL AND book_id = ? GROUP BY parent_id' : 'WHERE level = 2 AND parent_id IS NOT NULL GROUP BY parent_id'}
+      ) sub ON pc.id = sub.parent_id
+      SET pc.question_count = pc.question_count + sub.total
+      WHERE pc.level = 1${bookFilter ? ' AND pc.book_id = ?' : ''}
+    `, bookFilter ? [bookFilter, bookFilter] : []);
+
+    // 3. 更新章节的 start_index / end_index
+    const [chapters] = await pool.query(
+      `SELECT id FROM public_chapters${bookWhere} ORDER BY sort_order ASC, id ASC`,
+      bookParams
+    );
+    for (const chapter of chapters) {
+      const [rangeResult] = await pool.query(
+        'SELECT MIN(sort) as minSort, MAX(sort) as maxSort FROM public_questions WHERE chapterId = ?',
+        [chapter.id]
+      );
+      if (rangeResult[0] && rangeResult[0].minSort !== null) {
+        await pool.query(
+          'UPDATE public_chapters SET start_index = ?, end_index = ? WHERE id = ?',
+          [rangeResult[0].minSort, rangeResult[0].maxSort, chapter.id]
+        );
+      }
+    }
+
+    // 4. 更新题库的总题数（如果 public_books 有 question_count 列）
+    try {
+      if (bookFilter) {
+        const [countResult] = await pool.query(
+          'SELECT COUNT(*) as total FROM public_questions WHERE bookId = ?',
+          [bookFilter]
+        );
+        await pool.query(
+          'UPDATE public_books SET question_count = ? WHERE id = ?',
+          [countResult[0].total, bookFilter]
+        );
+      } else {
+        await pool.query(`
+          UPDATE public_books b
+          INNER JOIN (
+            SELECT bookId, COUNT(*) as cnt FROM public_questions GROUP BY bookId
+          ) sub ON b.id = sub.bookId
+          SET b.question_count = sub.cnt
+        `);
+      }
+    } catch (bookCountErr) {
+      console.warn('更新题库计数跳过（可能无此列）:', bookCountErr.message);
+    }
+
+    res.json({
+      code: 0,
+      message: '章节计数重算完成',
+      data: { updatedChapters: chapters.length }
+    });
+  } catch (error) {
+    console.error('Recalculate chapter counts error:', error);
+    res.status(500).json({ code: 1, message: `重算失败: ${error.message}` });
+  }
+};
+
+/**
+ * 重建孤立章节
+ * POST /admin/question-bank/rebuild-orphan-chapters
+ * 查找题目引用了不存在的chapterId，为这些题目创建对应的章节
+ */
+exports.rebuildOrphanChapters = async (req, res) => {
+  try {
+    const { bookId } = req.body;
+    if (!bookId) {
+      return res.status(400).json({ code: 1, message: '请指定题库ID' });
+    }
+    const parsedBookId = parseInt(bookId);
+
+    // 找到所有引用了不存在章节的题目
+    const [orphanQuestions] = await pool.query(`
+      SELECT q.chapterId, q.eid, COUNT(*) as questionCount
+      FROM public_questions q
+      LEFT JOIN public_chapters c ON q.chapterId = c.id
+      WHERE q.bookId = ? AND q.chapterId IS NOT NULL AND c.id IS NULL
+      GROUP BY q.chapterId, q.eid
+    `, [parsedBookId]);
+
+    if (orphanQuestions.length === 0) {
+      return res.json({ code: 0, message: '没有孤立章节', data: { created: 0 } });
+    }
+
+    let created = 0;
+    for (const orphan of orphanQuestions) {
+      // 为每个孤立的chapterId创建一个章节
+      const chapterName = `章节 ${orphan.chapterId}`;
+      try {
+        const [result] = await pool.query(
+          'INSERT INTO public_chapters (book_id, name, level, parent_id, sort_order, question_count) VALUES (?, ?, 1, NULL, 0, ?)',
+          [parsedBookId, chapterName, orphan.questionCount]
+        );
+        const newChapterId = result.insertId;
+
+        // 更新题目的chapterId和eid指向新章节
+        await pool.query(
+          'UPDATE public_questions SET chapterId = ?, eid = ? WHERE bookId = ? AND chapterId = ?',
+          [newChapterId, newChapterId, parsedBookId, orphan.chapterId]
+        );
+        created++;
+      } catch (insertErr) {
+        console.warn(`创建章节失败 (${chapterName}):`, insertErr.message);
+      }
+    }
+
+    // 更新所有章节计数
+    await pool.query(`
+      UPDATE public_chapters c
+      INNER JOIN (
+        SELECT chapterId, COUNT(*) as cnt FROM public_questions 
+        WHERE bookId = ? GROUP BY chapterId
+      ) sub ON c.id = sub.chapterId
+      SET c.question_count = sub.cnt
+    `, [parsedBookId]);
+
+    res.json({
+      code: 0,
+      message: `已重建 ${created} 个孤立章节`,
+      data: { created }
+    });
+  } catch (error) {
+    console.error('Rebuild orphan chapters error:', error);
+    res.status(500).json({ code: 1, message: `重建失败: ${error.message}` });
+  }
+};
+
+/**
+ * 简单导入：仅上传题干、选项、答案、解析等必要字段的Excel
+ * POST /admin/question-bank/simple-import
+ * 
+ * Excel列名：题目类型、题目内容、选项A-F、正确答案、解析、难度、口诀/记忆技巧
+ * 导入后所有题目暂时放在一个未分类题库中，后续通过 configureBook 接口配置分类和章节
+ */
+exports.simpleImport = async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ code: 1, message: '请上传Excel文件' });
+    }
+
+    // 从表单中获取可选的分类参数
+    const bookTitle = req.body.bookTitle || '';
+    const subject = req.body.subject || 'public';
+    const firstCategoryId = req.body.firstCategoryId ? parseInt(req.body.firstCategoryId) : null;
+    const secondCategoryId = req.body.secondCategoryId ? parseInt(req.body.secondCategoryId) : null;
+    const thirdCategoryId = req.body.thirdCategoryId ? parseInt(req.body.thirdCategoryId) : null;
+
+    // 解析Excel
+    const workbook = xlsx.readFile(req.file.path);
+    const sheetName = workbook.SheetNames[0];
+    const worksheet = workbook.Sheets[sheetName];
+    const rows = xlsx.utils.sheet_to_json(worksheet, { defval: '' });
+
+    if (!rows.length) {
+      return res.status(400).json({ code: 1, message: 'Excel文件为空' });
+    }
+
+    // 创建题库（如果有传入标题则使用，否则用临时名称）
+    const tempBookName = bookTitle || `待分类题库_${new Date().toLocaleDateString()}_${Date.now()}`;
+    const book = await PublicBook.create({
+      title: tempBookName,
+      short_name: tempBookName,
+      type: 'book',
+      subject: subject,
+      first_category_id: firstCategoryId,
+      second_category_id: secondCategoryId,
+      third_category_id: thirdCategoryId,
+      description: bookTitle ? '简单导入' : '简单导入 - 待配置分类和章节',
+      pic_url: '',
+      status: 1,
+      sort: 0,
+      remark: `简单导入 ${new Date().toLocaleString()}`,
+      tips: '',
+      time: 60,
+      pass: 25,
+      r_score: 1,
+      m_score: 2,
+      j_score: 0,
+      f_score: 0
+    });
+    const targetBookId = book.id;
+
+    // 转换行数据为题目格式
+    const questions = [];
+    const errors = [];
+
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const rowNum = i + 2;
+
+      try {
+        const typeStr = col(row, ['题目类型', '题型', 'type', 'Type']) || '单选';
+        const title = col(row, ['题目内容', '题目', '题干', 'title', 'Title']) || '';
+        const optionA = col(row, ['选项A', 'A', 'optionA']);
+        const optionB = col(row, ['选项B', 'B', 'optionB']);
+        const optionC = col(row, ['选项C', 'C', 'optionC']);
+        const optionD = col(row, ['选项D', 'D', 'optionD']);
+        const optionE = col(row, ['选项E', 'E', 'optionE']);
+        const optionF = col(row, ['选项F', 'F', 'optionF']);
+        const answer = col(row, ['正确答案', '答案', 'answer', 'Answer']) || '';
+        const explanation = col(row, ['解析', '答案解析', 'explanation', 'Explanation']);
+        const difficulty = col(row, ['难度', 'difficulty']) || 3;
+        const mnemonic = col(row, ['口诀', '记忆技巧', '口诀/记忆技巧', 'mnemonic']);
+
+        if (!title) {
+          errors.push(`第${rowNum}行: 题目内容为空，已跳过`);
+          continue;
+        }
+
+        // 解析题目类型
+        let type = 1;
+        if (/多选/.test(typeStr)) type = 2;
+        else if (/判断/.test(typeStr)) type = 3;
+        else if (/填空/.test(typeStr)) type = 4;
+        else if (/知识卡/.test(typeStr)) type = 10;
+        else if (/单选/.test(typeStr)) type = 1;
+
+        // 构建选项数组
+        const options = [];
+        if (optionA) options.push(optionA);
+        if (optionB) options.push(optionB);
+        if (optionC) options.push(optionC);
+        if (optionD) options.push(optionD);
+        if (optionE) options.push(optionE);
+        if (optionF) options.push(optionF);
+
+        questions.push({
+          bookId: targetBookId,
+          title,
+          type,
+          options: options.length > 0 ? options : null,
+          option_type: 1,
+          answer,
+          explanation: explanation || '',
+          difficulty: parseInt(difficulty) || 3,
+          mnemonic: mnemonic || '',
+          cid: null,
+          eid: null,
+          chapterId: null,
+          original_book_number: `${typeStr}-${i + 1}`,
+          sort: i + 1,
+          media: '',
+          media_type: 1,
+          media_style_width: '100%',
+          comments_img: '',
+          isKnowledgeCard: type === 10,
+          title_text_format: 1,
+          answer_text_format: 1,
+          answers_correct_number: 0,
+          answers_number: 0,
+          answer_accuracy: 0,
+          question_source: 0,
+          year: null
+        });
+      } catch (err) {
+        errors.push(`第${rowNum}行: ${err.message}`);
+      }
+    }
+
+    // 批量插入
+    let insertedCount = 0;
+    if (questions.length > 0) {
+      const result = await PublicQuestion.bulkCreateBatched(questions);
+      insertedCount = result.affectedRows;
+    }
+
+    // 更新题库总题数
+    if (insertedCount > 0) {
+      await pool.query(
+        'UPDATE public_books SET question_count = ? WHERE id = ?',
+        [insertedCount, targetBookId]
+      );
+    }
+
+    // 清理临时文件
+    try {
+      if (req.file && req.file.path && fs.existsSync(req.file.path)) {
+        fs.unlinkSync(req.file.path);
+      }
+    } catch (e) {}
+
+    res.json({
+      code: 0,
+      message: '简单导入完成',
+      data: {
+        bookId: targetBookId,
+        bookName: tempBookName,
+        totalRows: rows.length,
+        insertedCount,
+        skippedCount: rows.length - questions.length,
+        errors: errors.slice(0, 20)
+      }
+    });
+  } catch (error) {
+    console.error('Simple import error:', error);
+    res.status(500).json({ code: 1, message: `导入失败: ${error.message}` });
+  }
+};
+
+/**
+ * 下载简单导入模板
+ * GET /admin/question-bank/simple-import-template
+ */
+exports.downloadSimpleTemplate = async (req, res) => {
+  try {
+    const templateData = [
+      {
+        '题目类型': '单选',
+        '题目内容': '这是一道示例单选题？',
+        '选项A': '选项A内容',
+        '选项B': '选项B内容',
+        '选项C': '选项C内容',
+        '选项D': '选项D内容',
+        '选项E': '',
+        '选项F': '',
+        '正确答案': 'A',
+        '解析': '这是解析内容',
+        '难度': 3,
+        '口诀/记忆技巧': ''
+      },
+      {
+        '题目类型': '多选',
+        '题目内容': '以下哪些是正确的？',
+        '选项A': '选项1',
+        '选项B': '选项2',
+        '选项C': '选项3',
+        '选项D': '选项4',
+        '选项E': '',
+        '选项F': '',
+        '正确答案': 'ABC',
+        '解析': '多选题解析',
+        '难度': 4,
+        '口诀/记忆技巧': ''
+      },
+      {
+        '题目类型': '判断',
+        '题目内容': '地球是圆的',
+        '选项A': '',
+        '选项B': '',
+        '选项C': '',
+        '选项D': '',
+        '选项E': '',
+        '选项F': '',
+        '正确答案': '对',
+        '解析': '判断题解析',
+        '难度': 1,
+        '口诀/记忆技巧': ''
+      }
+    ];
+
+    const wb = xlsx.utils.book_new();
+    const ws = xlsx.utils.json_to_sheet(templateData);
+    ws['!cols'] = [
+      { wch: 10 }, // 题目类型
+      { wch: 40 }, // 题目内容
+      { wch: 20 }, { wch: 20 }, { wch: 20 }, { wch: 20 }, { wch: 15 }, { wch: 15 }, // 选项A-F
+      { wch: 15 }, // 正确答案
+      { wch: 40 }, // 解析
+      { wch: 6 },  // 难度
+      { wch: 20 }, // 口诀
+    ];
+    xlsx.utils.book_append_sheet(wb, ws, '题目');
+
+    // 添加说明sheet
+    const instructions = [
+      { '字段': '题目类型', '说明': '必填。可选值：单选、多选、判断、知识卡、填空', '示例': '单选' },
+      { '字段': '题目内容', '说明': '必填。题目题干文本', '示例': '马克思主义的基本特征是？' },
+      { '字段': '选项A-F', '说明': '选择题的选项内容，判断题可为空', '示例': '科学性与革命性的统一' },
+      { '字段': '正确答案', '说明': '必填。单选填A/B/C/D，多选填ABC，判断填对/错', '示例': 'A' },
+      { '字段': '解析', '说明': '题目解析，可为空', '示例': '选项A正确因为...' },
+      { '字段': '难度', '说明': '1-5，默认3，可为空', '示例': '3' },
+      { '字段': '口诀/记忆技巧', '说明': '助记口诀，可为空', '示例': '' },
+    ];
+    const ws2 = xlsx.utils.json_to_sheet(instructions);
+    ws2['!cols'] = [{ wch: 15 }, { wch: 50 }, { wch: 30 }];
+    xlsx.utils.book_append_sheet(wb, ws2, '填写说明');
+
+    const buffer = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
+    
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', 'attachment; filename=simple_import_template.xlsx');
+    res.send(buffer);
+  } catch (error) {
+    console.error('Download simple template error:', error);
+    res.status(500).json({ code: 1, message: '生成模板失败' });
+  }
+};
+
+/**
+ * 配置题库：将简单导入的题库配置分类、章节、科目等
+ * POST /admin/question-bank/configure-book
+ * body: { 
+ *   bookId, bookTitle?, subject?, bookType?,
+ *   firstCategory?, secondCategory?, thirdCategory?,
+ *   chapters?: [{ name, level, parentId, sortOrder, questions?: [questionId] }],
+ *   assignAll?: boolean (是否将所有题目分配到某个章节)
+ * }
+ */
+exports.configureBook = async (req, res) => {
+  try {
+    const {
+      bookId,
+      bookTitle,
+      subject,
+      bookType,
+      firstCategory,
+      secondCategory,
+      thirdCategory,
+      chapters = [],
+      assignAll = false,
+      assignToChapterId
+    } = req.body;
+
+    if (!bookId) {
+      return res.status(400).json({ code: 1, message: '请指定题库ID' });
+    }
+
+    const parsedBookId = parseInt(bookId);
+
+    // 1. 更新题库基本信息
+    const bookUpdates = {};
+    if (bookTitle) bookUpdates.title = bookTitle;
+    if (bookType) bookUpdates.type = bookType;
+    if (subject) bookUpdates.subject = subject;
+
+    // 2. 创建/查找分类
+    let firstCat, secondCat, thirdCat;
+    let finalSubject = subject || null;
+
+    if (firstCategory) {
+      const fc = firstCategory;
+      // 根据一级分类名称自动推断subject
+      const subjectNameMap = {
+        '考研政治': 'politics', '政治': 'politics',
+        '考研英语': 'english', '英语': 'english',
+        '考研数学': 'math', '数学': 'math',
+        '医学': 'med', '计算机': 'computer',
+        '考研专业课': 'public',
+      };
+      if (subjectNameMap[fc]) {
+        finalSubject = subjectNameMap[fc];
+      } else {
+        const existingCat = await PublicCategory.findOne({ name: fc, level: 1 });
+        if (existingCat && existingCat.subject) {
+          finalSubject = existingCat.subject;
+        }
+      }
+      if (!finalSubject) finalSubject = 'public';
+      bookUpdates.subject = finalSubject;
+
+      firstCat = await PublicCategory.getOrCreate({
+        name: fc, level: 1, parentId: 0, subject: finalSubject
+      });
+      bookUpdates.first_category_id = firstCat.id;
+    }
+
+    if (secondCategory) {
+      secondCat = await PublicCategory.getOrCreate({
+        name: secondCategory, level: 2, parentId: firstCat?.id || 0, subject: finalSubject || 'public'
+      });
+      bookUpdates.second_category_id = secondCat.id;
+    }
+
+    if (thirdCategory) {
+      thirdCat = await PublicCategory.getOrCreate({
+        name: thirdCategory, level: 3, parentId: secondCat?.id || firstCat?.id || 0, subject: finalSubject || 'public'
+      });
+      bookUpdates.third_category_id = thirdCat.id;
+    }
+
+    // 更新题库
+    if (Object.keys(bookUpdates).length > 0) {
+      await pool.query(
+        'UPDATE public_books SET ? WHERE id = ?',
+        [bookUpdates, parsedBookId]
+      );
+    }
+
+    // 3. 创建章节
+    const chapterIdMap = {}; // 临时ID -> 真实ID
+    for (const ch of chapters) {
+      let parentId = ch.parentId ? (chapterIdMap[ch.parentId] || ch.parentId) : null;
+      if (parentId === 'null' || parentId === '') parentId = null;
+      
+      const [existing] = await pool.query(
+        'SELECT id FROM public_chapters WHERE book_id = ? AND name = ? AND level = ? AND (parent_id = ? OR (parent_id IS NULL AND ? IS NULL)) LIMIT 1',
+        [parsedBookId, ch.name, ch.level, parentId, parentId]
+      );
+
+      if (existing.length > 0) {
+        chapterIdMap[ch.tempId || ch.name] = existing[0].id;
+        if (ch.sortOrder !== undefined) {
+          await pool.query('UPDATE public_chapters SET sort_order = ? WHERE id = ?', [ch.sortOrder, existing[0].id]);
+        }
+      } else {
+        const [result] = await pool.query(
+          'INSERT INTO public_chapters (book_id, name, level, parent_id, sort_order, question_count) VALUES (?, ?, ?, ?, ?, 0)',
+          [parsedBookId, ch.name, ch.level, parentId, ch.sortOrder || 0]
+        );
+        chapterIdMap[ch.tempId || ch.name] = result.insertId;
+      }
+    }
+
+    // 4. 将题目分配到章节
+    if (assignAll && assignToChapterId) {
+      const realChapterId = chapterIdMap[assignToChapterId] || parseInt(assignToChapterId);
+      await pool.query(
+        'UPDATE public_questions SET chapterId = ?, eid = ? WHERE bookId = ? AND (chapterId IS NULL OR chapterId = 0)',
+        [realChapterId, realChapterId, parsedBookId]
+      );
+    }
+
+    // 5. 如果有指定题目分配到章节
+    for (const ch of chapters) {
+      if (ch.questionIds && ch.questionIds.length > 0) {
+        const realChapterId = chapterIdMap[ch.tempId || ch.name];
+        if (realChapterId) {
+          await pool.query(
+            'UPDATE public_questions SET chapterId = ?, eid = ? WHERE id IN (?) AND bookId = ?',
+            [realChapterId, realChapterId, ch.questionIds, parsedBookId]
+          );
+        }
+      }
+    }
+
+    // 6. 重新计算章节计数
+    // 更新直接关联题目的章节
+    await pool.query(`
+      UPDATE public_chapters c
+      INNER JOIN (
+        SELECT chapterId, COUNT(*) as cnt FROM public_questions 
+        WHERE bookId = ? GROUP BY chapterId
+      ) sub ON c.id = sub.chapterId
+      SET c.question_count = sub.cnt
+    `, [parsedBookId]);
+
+    // 没有直接关联题目的章节设为0
+    await pool.query(`
+      UPDATE public_chapters SET question_count = 0
+      WHERE book_id = ? AND id NOT IN (
+        SELECT DISTINCT chapterId FROM public_questions WHERE chapterId IS NOT NULL AND bookId = ?
+      )
+    `, [parsedBookId, parsedBookId]);
+
+    // 更新父级章节 - level 3 -> level 2
+    await pool.query(`
+      UPDATE public_chapters pc
+      INNER JOIN (
+        SELECT parent_id, SUM(question_count) as total 
+        FROM public_chapters WHERE book_id = ? AND level = 3 AND parent_id IS NOT NULL GROUP BY parent_id
+      ) sub ON pc.id = sub.parent_id
+      SET pc.question_count = pc.question_count + sub.total
+      WHERE pc.book_id = ? AND pc.level = 2
+    `, [parsedBookId, parsedBookId]);
+
+    // level 2 -> level 1
+    await pool.query(`
+      UPDATE public_chapters pc
+      INNER JOIN (
+        SELECT parent_id, SUM(question_count) as total 
+        FROM public_chapters WHERE book_id = ? AND level = 2 AND parent_id IS NOT NULL GROUP BY parent_id
+      ) sub ON pc.id = sub.parent_id
+      SET pc.question_count = pc.question_count + sub.total
+      WHERE pc.book_id = ? AND pc.level = 1
+    `, [parsedBookId, parsedBookId]);
+
+    // 更新章节的 start_index / end_index
+    const [allChapters] = await pool.query(
+      'SELECT id FROM public_chapters WHERE book_id = ? ORDER BY sort_order ASC, id ASC',
+      [parsedBookId]
+    );
+    for (const chapter of allChapters) {
+      const [rangeResult] = await pool.query(
+        'SELECT MIN(sort) as minSort, MAX(sort) as maxSort FROM public_questions WHERE chapterId = ?',
+        [chapter.id]
+      );
+      if (rangeResult[0] && rangeResult[0].minSort !== null) {
+        await pool.query(
+          'UPDATE public_chapters SET start_index = ?, end_index = ? WHERE id = ?',
+          [rangeResult[0].minSort, rangeResult[0].maxSort, chapter.id]
+        );
+      }
+    }
+
+    // 更新题库总题数
+    const [countResult] = await pool.query(
+      'SELECT COUNT(*) as total FROM public_questions WHERE bookId = ?',
+      [parsedBookId]
+    );
+    await pool.query(
+      'UPDATE public_books SET question_count = ? WHERE id = ?',
+      [countResult[0].total, parsedBookId]
+    );
+
+    res.json({
+      code: 0,
+      message: '题库配置完成',
+      data: { bookId: parsedBookId, totalQuestions: countResult[0].total }
+    });
+  } catch (error) {
+    console.error('Configure book error:', error);
+    res.status(500).json({ code: 1, message: `配置失败: ${error.message}` });
   }
 };
 

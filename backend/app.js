@@ -74,6 +74,11 @@ const adminMembershipRoutes = require('./routes/adminMembershipRoutes');
 app.use('/api/admin/membership', adminMembershipRoutes);
 console.log('管理员会员路由已注册: /api/admin/membership');
 
+// 微信消息推送路由（虚拟支付发货回调等）
+const wxMessageRoutes = require('./routes/wxMessageRoutes');
+app.use('/api/wx/message', wxMessageRoutes);
+console.log('微信消息推送路由已注册: /api/wx/message');
+
 // 邀请功能已删除
 
 // 静态页面用于管理员管理纠错

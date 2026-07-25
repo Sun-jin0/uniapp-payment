@@ -19,12 +19,36 @@ class Order {
    */
   static async createOrder(data) {
     const orderNo = this.generateOrderNo();
+
+    // 确保 payment_type 字段存在
+    try {
+      await pool.query('ALTER TABLE membership_orders ADD COLUMN payment_type VARCHAR(20) DEFAULT "jsapi" COMMENT "支付类型: jsapi/virtual" AFTER payment_method');
+    } catch (e) {
+      // 字段已存在则忽略
+    }
+
+    // 确保退款审核相关字段存在
+    try {
+      await pool.query('ALTER TABLE membership_orders ADD COLUMN refund_request_time DATETIME DEFAULT NULL COMMENT "退款申请时间" AFTER refund_time');
+    } catch (e) {}
+    try {
+      await pool.query('ALTER TABLE membership_orders ADD COLUMN reject_reason VARCHAR(500) DEFAULT NULL COMMENT "退款驳回原因" AFTER refund_request_time');
+    } catch (e) {}
+    try {
+      await pool.query('ALTER TABLE membership_orders ADD COLUMN reject_time DATETIME DEFAULT NULL COMMENT "退款驳回时间" AFTER reject_reason');
+    } catch (e) {}
+
+    // 确保 status ENUM 包含 refund_pending
+    try {
+      await pool.query("ALTER TABLE membership_orders MODIFY COLUMN status ENUM('pending','paid','active','refund_pending','refunded','cancelled','expired') DEFAULT 'pending'");
+    } catch (e) {}
+
     const [result] = await pool.query(
       `INSERT INTO membership_orders (
         order_no, user_id, card_type_id, card_name, duration_days,
         original_price, discount_code, discount_id, discount_amount, final_price,
-        status, remark
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
+        status, payment_type, remark
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
       [
         orderNo,
         data.userId,
@@ -36,6 +60,7 @@ class Order {
         data.discountId || null,
         data.discountAmount || 0,
         data.finalPrice,
+        data.paymentType || 'virtual',
         data.remark || null
       ]
     );
@@ -211,6 +236,18 @@ class Order {
       fields.push('refund_time = ?');
       params.push(extraData.refundTime);
     }
+    if (extraData.refundRequestTime) {
+      fields.push('refund_request_time = ?');
+      params.push(extraData.refundRequestTime);
+    }
+    if (extraData.rejectReason) {
+      fields.push('reject_reason = ?');
+      params.push(extraData.rejectReason);
+    }
+    if (extraData.rejectTime) {
+      fields.push('reject_time = ?');
+      params.push(extraData.rejectTime);
+    }
 
     params.push(orderId);
     await pool.query(
@@ -267,29 +304,61 @@ class Order {
   }
 
   /**
-   * 退款
+   * 申请退款（用户端）— 仅提交退款申请，需管理员审核
    */
   static async refundOrder(orderId, refundReason) {
     const order = await this.getOrderById(orderId);
     if (!order) throw new Error('订单不存在');
     if (order.status !== 'active' && order.status !== 'paid') throw new Error('订单状态不正确');
 
+    await this.updateOrderStatus(orderId, 'refund_pending', {
+      refundReason,
+      refundRequestTime: new Date()
+    });
+
+    return { status: 'refund_pending' };
+  }
+
+  /**
+   * 审核通过退款（管理员）— 真正退款并收回会员权益
+   */
+  static async approveRefund(orderId) {
+    const order = await this.getOrderById(orderId);
+    if (!order) throw new Error('订单不存在');
+    if (order.status !== 'refund_pending') throw new Error('订单状态不正确，只能审核退款审核中的订单');
+
     const now = new Date();
 
     await this.updateOrderStatus(orderId, 'refunded', {
-      refundReason,
       refundTime: now
     });
 
-    // 取消用户会员
-    if (order.status === 'active') {
-      await pool.query(
-        `UPDATE user_memberships SET status = 'cancelled', updated_at = NOW() WHERE user_id = ?`,
-        [order.user_id]
-      );
-    }
+    // 收回会员权益
+    await pool.query(
+      `UPDATE user_memberships SET status = 'cancelled', updated_at = NOW() WHERE user_id = ?`,
+      [order.user_id]
+    );
 
     return { refundTime: now };
+  }
+
+  /**
+   * 驳回退款（管理员）— 恢复订单原状态，会员权益不变
+   */
+  static async rejectRefund(orderId, rejectReason) {
+    const order = await this.getOrderById(orderId);
+    if (!order) throw new Error('订单不存在');
+    if (order.status !== 'refund_pending') throw new Error('订单状态不正确，只能驳回退款审核中的订单');
+
+    // 判断原来的状态：如果已支付且有membership_end说明是已激活，否则是已支付
+    const prevStatus = order.membership_end ? 'active' : 'paid';
+
+    await this.updateOrderStatus(orderId, prevStatus, {
+      rejectReason,
+      rejectTime: new Date()
+    });
+
+    return { status: prevStatus };
   }
 
   /**

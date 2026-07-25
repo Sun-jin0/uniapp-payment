@@ -36,12 +36,14 @@ router.post('/create-order', auth, membershipController.createOrder);
 // 参考: https://pay.weixin.qq.com/doc/v3/merchant/4012062524
 router.post('/payment/:orderNo', auth, membershipController.createPayment);
 
+// 创建虚拟支付签名参数（wx.requestVirtualPayment 所需）
+// 参考: https://developers.weixin.qq.com/miniprogram/dev/platform-capabilities/business-capabilities/virtual-payment.html
+router.post('/virtual-pay/sign', auth, membershipController.virtualPaySign);
+
 // 支付回调通知（微信支付异步通知，无需登录验证）
 // 参考: https://pay.weixin.qq.com/doc/v3/merchant/4012365342
 router.post('/payment/notify', express.raw({ type: 'application/json' }), membershipController.paymentNotify);
 
-// 模拟支付订单（保留用于测试）
-router.post('/pay-order/:orderNo', auth, membershipController.payOrder);
 
 // 取消订单
 router.post('/cancel-order/:orderNo', auth, membershipController.cancelOrder);

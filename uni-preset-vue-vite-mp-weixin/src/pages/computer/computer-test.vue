@@ -59,19 +59,6 @@ const handlePaperClick = (paper) => {
   }
 };
 
-// 原生模板广告事件监听
-const adLoad = () => {
-  console.log('原生模板广告加载成功');
-};
-
-const adError = (err) => {
-  console.error('原生模板广告加载失败', err);
-};
-
-const adClose = () => {
-  console.log('原生模板广告关闭');
-};
-
 const goBack = () => {
   uni.navigateBack();
 };
@@ -134,28 +121,7 @@ const goBack = () => {
               </view>
             </view>
           </view>
-          <!-- 第4个真题卷后显示广告 -->
-          <!-- #ifdef MP-WEIXIN -->
-          <view v-if="index === 3" class="ad-container">
-            <ad-custom 
-              unit-id="adunit-f1d0e339a07022e6" 
-              @load="adLoad" 
-              @error="adError" 
-              @close="adClose"
-            ></ad-custom>
-          </view>
-          <!-- #endif -->
-          <!-- 最后一个真题卷后显示广告（当总数超过4个时） -->
-          <!-- #ifdef MP-WEIXIN -->
-          <view v-if="index === realPapers.length - 1 && index > 3" class="ad-container">
-            <ad-custom 
-              unit-id="adunit-f1d0e339a07022e6" 
-              @load="adLoad" 
-              @error="adError" 
-              @close="adClose"
-            ></ad-custom>
-          </view>
-          <!-- #endif -->
+
         </template>
         <view v-if="realPapers.length === 0" class="empty-state">
           <text class="empty-text">暂无真题卷</text>
@@ -185,28 +151,7 @@ const goBack = () => {
               </view>
             </view>
           </view>
-          <!-- 第4个模拟卷后显示广告 -->
-          <!-- #ifdef MP-WEIXIN -->
-          <view v-if="index === 3" class="ad-container">
-            <ad-custom 
-              unit-id="adunit-f1d0e339a07022e6" 
-              @load="adLoad" 
-              @error="adError" 
-              @close="adClose"
-            ></ad-custom>
-          </view>
-          <!-- #endif -->
-          <!-- 最后一个模拟卷后显示广告（当总数超过4个时） -->
-          <!-- #ifdef MP-WEIXIN -->
-          <view v-if="index === mockPapers.length - 1 && index > 3" class="ad-container">
-            <ad-custom 
-              unit-id="adunit-f1d0e339a07022e6" 
-              @load="adLoad" 
-              @error="adError" 
-              @close="adClose"
-            ></ad-custom>
-          </view>
-          <!-- #endif -->
+
         </template>
         <view v-if="mockPapers.length === 0" class="empty-state">
           <text class="empty-text">暂无模拟卷</text>
@@ -223,14 +168,6 @@ const goBack = () => {
 </template>
 
 <style scoped>
-/* 原生模板广告容器 */
-.ad-container {
-  margin: 20rpx 24rpx;
-  background: #fff;
-  border-radius: 16rpx;
-  overflow: hidden;
-}
-
 .app-container {
   --primary-color: #4db6ac;
   --primary-gradient: linear-gradient(135deg, #4db6ac 0%, #80cbc4 100%);

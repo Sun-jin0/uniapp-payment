@@ -14,15 +14,12 @@ const showMemberModal = ref(false);
 const memberSubjectKey = ref('computer');
 const memberPriceInfo = ref(null);
 
-const closeMemberModal = () => { showMemberModal.value = false; };
+const closeMemberModal = () => {
+  showMemberModal.value = false;
+};
 const onMemberSubscribeSuccess = () => { isMember.value = true; showMemberModal.value = false; };
 const onMemberLoginRequired = () => {
   showMemberModal.value = false;
-  uni.showModal({
-    title: '提示', content: '请先登录后再开通会员',
-    confirmText: '去登录',
-    success: (res) => { if (res.confirm) uni.navigateTo({ url: '/pages/login/login' }); }
-  });
 };
 
 const statusBarHeight = ref(0);
@@ -315,13 +312,19 @@ const isCorrectlyAnswered = computed(() => {
 const goToQuestion = async (index) => {
   if (index < 0 || index >= questionList.value.length) return;
   const nextId = questionList.value[index];
+
+  // 会员检查：先检查再修改状态
+  if (index >= FREE_LIMIT && !isMember.value) {
+    const result = checkAccess('computer', index);
+    if (result.showPrompt && !result.canAccess) {
+      memberPriceInfo.value = result.subjectInfo;
+      showMemberModal.value = true;
+      return; // 无权限时中断
+    }
+  }
+
   currentIndex.value = index;
   showAnswerSheet.value = false;
-
-  // 会员检查：第20题及以后需要检查会员状态
-  if (index >= FREE_LIMIT && !isMember.value) {
-    checkAccess(index);
-  }
 
   // 记录做题次数
   recordView();

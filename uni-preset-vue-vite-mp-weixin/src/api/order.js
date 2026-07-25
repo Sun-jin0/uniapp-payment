@@ -29,15 +29,6 @@ export default {
     })
   },
 
-  // 支付订单（模拟支付）
-  payOrder: (orderNo, paymentMethod = 'mock') => {
-    return request({
-      url: `/order/pay/${orderNo}`,
-      method: 'POST',
-      data: { paymentMethod }
-    })
-  },
-
   // 取消订单
   cancelOrder: (orderNo) => {
     return request({

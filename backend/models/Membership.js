@@ -54,7 +54,7 @@ class Membership {
     const durationDays = data.duration_days === null || data.duration_days === undefined || Number.isNaN(data.duration_days) || data.duration_days === '' ? null : (parseInt(data.duration_days) === 0 ? null : parseInt(data.duration_days));
 
     const [result] = await pool.query(
-      `INSERT INTO membership_card_types (card_key, display_name, price, original_price, duration_days, description, enabled, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO membership_card_types (card_key, display_name, price, original_price, duration_days, description, enabled, sort_order, product_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         data.card_key,
         data.display_name,
@@ -63,7 +63,8 @@ class Membership {
         durationDays,
         data.description || '',
         data.enabled !== undefined ? data.enabled : 1,
-        data.sort_order || 0
+        data.sort_order || 0,
+        data.product_id || null
       ]
     );
     return result.insertId;
@@ -76,7 +77,7 @@ class Membership {
     const fields = [];
     const params = [];
 
-    ['price', 'original_price', 'duration_days', 'display_name', 'description', 'enabled', 'sort_order'].forEach(key => {
+    ['price', 'original_price', 'duration_days', 'display_name', 'description', 'enabled', 'sort_order', 'product_id'].forEach(key => {
       if (data[key] !== undefined) {
         fields.push(`${key} = ?`);
         if (key === 'duration_days') {
@@ -567,6 +568,7 @@ class Membership {
           price DECIMAL(10,2) NOT NULL DEFAULT 0 COMMENT '当前价格',
           original_price DECIMAL(10,2) NOT NULL DEFAULT 0 COMMENT '原价',
           duration_days INT NOT NULL DEFAULT 30 COMMENT '有效期天数',
+          product_id VARCHAR(64) DEFAULT NULL COMMENT '微信虚拟支付道具ID',
           enabled TINYINT(1) DEFAULT 1 COMMENT '是否启用',
           sort_order INT DEFAULT 0 COMMENT '排序',
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,

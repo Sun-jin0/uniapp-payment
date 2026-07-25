@@ -89,25 +89,33 @@
         <view
           v-for="(item, index) in activationCodes"
           :key="item.id"
-          class="menu-item-row"
-          :class="{ 'last-item': index === activationCodes.length - 1 }"
-          @tap="openActivationCodeEdit(item)"
+          class="swipe-row"
         >
-          <view class="icon-box" style="background: #d1fae5;">
-            <text class="icon-text" style="color: #10b981;">K</text>
+          <view
+            class="swipe-content"
+            :style="{ transform: `translateX(${item._swipeX || 0}px)` }"
+            @touchstart="onSwipeTouchStart($event, item)"
+            @touchmove="onSwipeTouchMove($event, item)"
+            @touchend="onSwipeTouchEnd($event, item)"
+          >
+            <view class="icon-box" style="background: #d1fae5;">
+              <text class="icon-text" style="color: #10b981;">K</text>
+            </view>
+            <view class="item-info" @tap="copyToClipboard(item.code)">
+              <text class="item-label">{{ item.code }}</text>
+              <text class="item-desc">
+                {{ item.card_name || '会员卡' }} · {{ item.duration_days ? item.duration_days + '天' : '永久' }}
+                · 已用 {{ item.used_count || 0 }}/{{ item.max_uses }}
+                <text v-if="item.status !== 1" class="disabled-tag">已禁用</text>
+              </text>
+            </view>
+            <view class="item-actions">
+              <view class="copy-btn" @tap.stop="copyToClipboard(item.code)">复制</view>
+              <switch :checked="item.status === 1" @change="toggleActivationCodeStatus(item, $event)" color="#10b981" />
+            </view>
           </view>
-          <view class="item-info">
-            <text class="item-label">{{ item.code }}</text>
-            <text class="item-desc">
-              {{ item.card_name }} · {{ item.duration_days ? item.duration_days + '天' : '永久' }}
-              · 已用 {{ item.used_count }}/{{ item.max_uses }}
-              <text v-if="!item.status" class="disabled-tag">已禁用</text>
-            </text>
-          </view>
-          <view class="item-actions">
-            <view class="copy-btn" @tap.stop="copyToClipboard(item.code)">复制</view>
-            <switch :checked="item.status === 1" @change="toggleActivationCodeStatus(item, $event)" color="#10b981" />
-            <view class="item-arrow delete" @tap.stop="deleteActivationCode(item)"></view>
+          <view class="swipe-delete" @tap="deleteActivationCode(item)">
+            <text class="swipe-delete-text">删除</text>
           </view>
         </view>
       </view>
@@ -123,24 +131,32 @@
         <view
           v-for="(item, index) in discounts"
           :key="item.id"
-          class="menu-item-row"
-          :class="{ 'last-item': index === discounts.length - 1 }"
-          @tap="openDiscountEdit(item)"
+          class="swipe-row"
         >
-          <view class="icon-box" style="background: #fef3c7;">
-            <text class="icon-text" style="color: #f59e0b;">%</text>
+          <view
+            class="swipe-content"
+            :style="{ transform: `translateX(${item._swipeX || 0}px)` }"
+            @touchstart="onSwipeTouchStart($event, item)"
+            @touchmove="onSwipeTouchMove($event, item)"
+            @touchend="onSwipeTouchEnd($event, item)"
+          >
+            <view class="icon-box" style="background: #fef3c7;">
+              <text class="icon-text" style="color: #f59e0b;">%</text>
+            </view>
+            <view class="item-info" @tap="copyToClipboard(item.code)">
+              <text class="item-label">{{ item.name }} ({{ item.code }})</text>
+              <text class="item-desc">
+                {{ item.discount_type === 'percentage' ? item.discount_value + '%' : '¥' + item.discount_value }}
+                · 已用 {{ item.usage_count || 0 }}{{ item.usage_limit ? '/' + item.usage_limit : '' }}
+                <text v-if="item.status !== 1" class="disabled-tag">已禁用</text>
+              </text>
+            </view>
+            <view class="item-actions">
+              <view class="copy-btn" @tap.stop="copyToClipboard(item.code)">复制</view>
+            </view>
           </view>
-          <view class="item-info">
-            <text class="item-label">{{ item.name }} ({{ item.code }})</text>
-            <text class="item-desc">
-              {{ item.discount_type === 'percentage' ? item.discount_value + '%' : '¥' + item.discount_value }}
-              · 已用 {{ item.usage_count }}{{ item.usage_limit ? '/' + item.usage_limit : '' }}
-              <text v-if="!item.status" class="disabled-tag">已禁用</text>
-            </text>
-          </view>
-          <view class="item-actions">
-            <view class="copy-btn" @tap.stop="copyToClipboard(item.code)">复制</view>
-            <view class="item-arrow"></view>
+          <view class="swipe-delete" @tap="deleteDiscountById(item)">
+            <text class="swipe-delete-text">删除</text>
           </view>
         </view>
       </view>
@@ -483,6 +499,8 @@
           <button v-if="orderDetail?.status === 'pending'" class="action-btn activate" @tap="activateOrder">手动激活</button>
           <button v-if="orderDetail?.status === 'pending'" class="action-btn cancel" @tap="cancelOrder">取消订单</button>
           <button v-if="orderDetail?.status === 'paid' || orderDetail?.status === 'active'" class="action-btn refund" @tap="refundOrder">退款</button>
+          <button v-if="orderDetail?.status === 'refund_pending'" class="action-btn approve-refund" @tap="approveRefund">审核通过退款</button>
+          <button v-if="orderDetail?.status === 'refund_pending'" class="action-btn reject-refund" @tap="rejectRefund">驳回退款</button>
           <button class="action-btn delete" @tap="deleteOrder">删除订单</button>
           <button class="action-btn close" @tap="showOrderModal = false">关闭</button>
         </view>
@@ -556,6 +574,7 @@ const orderStatuses = [
   { value: 'pending', label: '待支付' },
   { value: 'paid', label: '已支付' },
   { value: 'active', label: '已激活' },
+  { value: 'refund_pending', label: '退款审核中' },
   { value: 'refunded', label: '已退款' },
   { value: 'cancelled', label: '已取消' },
 ];
@@ -615,6 +634,7 @@ const getStatusClass = (status) => {
     pending: 'status-pending',
     paid: 'status-paid',
     active: 'status-active',
+    refund_pending: 'status-refund-pending',
     refunded: 'status-refunded',
     cancelled: 'status-cancelled',
     expired: 'status-expired'
@@ -627,6 +647,7 @@ const getStatusText = (status) => {
     pending: '待支付',
     paid: '已支付',
     active: '已激活',
+    refund_pending: '退款审核中',
     refunded: '已退款',
     cancelled: '已取消',
     expired: '已过期'
@@ -658,13 +679,91 @@ const loadCardTypes = async () => {
 const loadActivationCodes = async () => {
   try {
     const res = await adminApi.getActivationCodes();
-    if (res.code === 0) activationCodes.value = res.data || [];
+    if (res.code === 0) {
+      const list = res.data?.list || res.data || [];
+      // 为每个item添加_swipeX属性用于左滑删除
+      activationCodes.value = list.map(item => ({ ...item, _swipeX: 0, _startX: 0, _startY: 0, _moving: false }));
+    }
   } catch (e) { console.error('loadActivationCodes error:', e); }
 };
 
+const loadDiscounts = async () => {
+  try {
+    const res = await adminApi.getDiscounts();
+    if (res.code === 0) {
+      const list = res.data?.list || res.data || [];
+      discounts.value = list.map(item => ({ ...item, _swipeX: 0, _startX: 0, _startY: 0, _moving: false }));
+    }
+  } catch (e) { console.error('loadDiscounts error:', e); }
+};
+
+// 左滑删除触摸事件处理
+const SWIPE_THRESHOLD = 70; // 触发删除按钮显示的最小滑动距离
+const SWIPE_MAX = 140; // 最大滑动距离（删除按钮宽度）
+
+const onSwipeTouchStart = (e, item) => {
+  // 记录触摸起始位置
+  const touch = e.touches[0];
+  item._startX = touch.clientX;
+  item._startY = touch.clientY;
+  item._moving = false;
+};
+
+const onSwipeTouchMove = (e, item) => {
+  const touch = e.touches[0];
+  const deltaX = touch.clientX - item._startX;
+  const deltaY = touch.clientY - item._startY;
+
+  // 如果垂直移动大于水平移动，不处理（允许上下滚动）
+  if (Math.abs(deltaY) > Math.abs(deltaX) && !item._moving) return;
+
+  item._moving = true;
+
+  // 只处理左滑（deltaX < 0），限制范围
+  let newX = Math.min(0, Math.max(-SWIPE_MAX, deltaX));
+  item._swipeX = newX;
+};
+
+const onSwipeTouchEnd = (e, item) => {
+  if (!item._moving) {
+    // 如果没有水平移动，关闭已打开的其他项
+    closeAllSwipes(item);
+    return;
+  }
+
+  // 如果滑动超过阈值，展开删除按钮；否则回弹
+  if (item._swipeX < -SWIPE_THRESHOLD) {
+    item._swipeX = -SWIPE_MAX;
+  } else {
+    item._swipeX = 0;
+  }
+
+  // 关闭其他已展开的项
+  closeAllSwipes(item);
+};
+
+const closeAllSwipes = (exceptItem) => {
+  // 关闭激活码列表中其他已展开的项
+  activationCodes.value.forEach(item => {
+    if (item !== exceptItem && item._swipeX < 0) {
+      item._swipeX = 0;
+    }
+  });
+  // 关闭折扣码列表中其他已展开的项
+  discounts.value.forEach(item => {
+    if (item !== exceptItem && item._swipeX < 0) {
+      item._swipeX = 0;
+    }
+  });
+};
+
 const copyToClipboard = (text) => {
+  if (!text) {
+    uni.showToast({ title: '复制内容为空', icon: 'none' });
+    return;
+  }
   uni.setClipboardData({
-    data: text,
+    data: String(text),
     success: () => {
       uni.showToast({ title: '已复制', icon: 'success' });
     }
@@ -775,18 +874,31 @@ const deleteActivationCode = async (item) => {
   });
 };
 
+const deleteDiscountById = async (item) => {
+  uni.showModal({
+    title: '确认删除',
+    content: `确定删除折扣码 ${item.code} 吗？`,
+    confirmColor: '#ef4444',
+    success: async (r) => {
+      if (!r.confirm) return;
+      try {
+        const res = await adminApi.deleteDiscount(item.id);
+        if (res.code === 0) {
+          uni.showToast({ title: '删除成功', icon: 'success' });
+          loadDiscounts();
+        }
+      } catch (e) {
+        uni.showToast({ title: '删除失败', icon: 'none' });
+      }
+    }
+  });
+};
+
 const loadGlobalDiscounts = async () => {
   try {
     const res = await adminApi.getGlobalDiscounts();
     if (res.code === 0) globalDiscounts.value = res.data || [];
   } catch (e) { console.error('loadGlobalDiscounts error:', e); }
-};
-
-const loadDiscounts = async () => {
-  try {
-    const res = await adminApi.getDiscounts();
-    if (res.code === 0) discounts.value = res.data || [];
-  } catch (e) { console.error('loadDiscounts error:', e); }
 };
 
 const loadSettings = async () => {
@@ -884,9 +996,9 @@ const saveCard = async () => {
   try {
     const form = cardForm.value;
     const data = {
-      price: parseFloat(form.price),
-      original_price: parseFloat(form.original_price || 0),
-      duration_days: parseInt(form.duration_days),
+      price: form.price !== '' && form.price !== undefined ? parseFloat(form.price) : 0,
+      original_price: form.original_price !== '' && form.original_price !== undefined ? parseFloat(form.original_price) : 0,
+      duration_days: form.duration_days !== '' && form.duration_days !== undefined ? parseInt(form.duration_days) : null,
       description: form.description,
       enabled: form.enabled ? 1 : 0
     };
@@ -940,18 +1052,19 @@ const openGlobalDiscountEdit = (item) => {
 
 const saveGlobalDiscount = async () => {
   try {
+    const form = globalDiscountForm.value;
     const data = {
-      name: globalDiscountForm.value.name,
-      discount_type: globalDiscountForm.value.discount_type,
-      discount_value: parseFloat(globalDiscountForm.value.discount_value),
-      min_amount: parseFloat(globalDiscountForm.value.min_amount || 0),
-      max_discount: globalDiscountForm.value.max_discount ? parseFloat(globalDiscountForm.value.max_discount) : null,
-      applicable_cards: globalDiscountForm.value.applicable_cards || 'all',
-      start_time: globalDiscountForm.value.start_time || null,
-      end_time: globalDiscountForm.value.end_time || null,
-      priority: parseInt(globalDiscountForm.value.priority || 0),
-      stackable: globalDiscountForm.value.stackable ? 1 : 0,
-      status: globalDiscountForm.value.status ? 1 : 0
+      name: form.name,
+      discount_type: form.discount_type,
+      discount_value: form.discount_value !== '' && form.discount_value !== undefined ? parseFloat(form.discount_value) : 0,
+      min_amount: form.min_amount !== '' && form.min_amount !== undefined ? parseFloat(form.min_amount) : 0,
+      max_discount: form.max_discount ? parseFloat(form.max_discount) : null,
+      applicable_cards: form.applicable_cards || 'all',
+      start_time: form.start_time || null,
+      end_time: form.end_time || null,
+      priority: form.priority !== '' && form.priority !== undefined ? parseInt(form.priority) : 0,
+      stackable: form.stackable ? 1 : 0,
+      status: form.status ? 1 : 0
     };
     let res;
     if (editingGlobalDiscount.value?.id) {
@@ -1015,14 +1128,23 @@ const openDiscountEdit = (item) => {
 
 const saveDiscount = async () => {
   try {
+    const form = discountForm.value;
+    if (!form.code || !form.name) {
+      uni.showToast({ title: '折扣码和名称不能为空', icon: 'none' });
+      return;
+    }
+    if (form.discount_value === '' || form.discount_value === undefined) {
+      uni.showToast({ title: '折扣值不能为空', icon: 'none' });
+      return;
+    }
     const data = {
-      code: discountForm.value.code, name: discountForm.value.name,
-      discount_type: discountForm.value.discount_type,
-      discount_value: parseFloat(discountForm.value.discount_value),
-      min_amount: parseFloat(discountForm.value.min_amount || 0),
-      usage_limit: discountForm.value.usage_limit ? parseInt(discountForm.value.usage_limit) : null,
-      per_user_limit: parseInt(discountForm.value.per_user_limit || 1),
-      status: discountForm.value.status ? 1 : 0
+      code: form.code, name: form.name,
+      discount_type: form.discount_type,
+      discount_value: parseFloat(form.discount_value),
+      min_amount: form.min_amount !== '' && form.min_amount !== undefined ? parseFloat(form.min_amount) : 0,
+      usage_limit: form.usage_limit ? parseInt(form.usage_limit) : null,
+      per_user_limit: form.per_user_limit !== '' && form.per_user_limit !== undefined ? parseInt(form.per_user_limit) : 1,
+      status: form.status ? 1 : 0
     };
     let res;
     if (editingDiscount.value?.id) {
@@ -1134,6 +1256,57 @@ const refundOrder = async () => {
         }
       } catch (e) {
         uni.showToast({ title: '退款失败', icon: 'none' });
+      }
+    }
+  });
+};
+
+const approveRefund = async () => {
+  if (!orderDetail.value?.id) return;
+  uni.showModal({
+    title: '审核通过退款',
+    content: '确认审核通过退款？退款后会员权益将被收回。',
+    success: async (r) => {
+      if (!r.confirm) return;
+      try {
+        const res = await adminApi.refundOrder(orderDetail.value.id, '管理员审核通过退款');
+        if (res.code === 0) {
+          uni.showToast({ title: '退款审核通过', icon: 'success' });
+          showOrderModal.value = false;
+          loadOrders();
+          loadStats();
+          loadMemberships();
+        } else {
+          uni.showToast({ title: res.message || '操作失败', icon: 'none' });
+        }
+      } catch (e) {
+        uni.showToast({ title: '操作失败', icon: 'none' });
+      }
+    }
+  });
+};
+
+const rejectRefund = async () => {
+  if (!orderDetail.value?.id) return;
+  uni.showModal({
+    title: '驳回退款申请',
+    content: '确认驳回该退款申请？会员权益将保持不变。',
+    editable: true,
+    placeholderText: '请输入驳回原因',
+    success: async (r) => {
+      if (!r.confirm) return;
+      try {
+        const res = await adminApi.rejectRefund(orderDetail.value.id, r.content || '管理员驳回');
+        if (res.code === 0) {
+          uni.showToast({ title: '已驳回退款申请', icon: 'success' });
+          showOrderModal.value = false;
+          loadOrders();
+          loadStats();
+        } else {
+          uni.showToast({ title: res.message || '操作失败', icon: 'none' });
+        }
+      } catch (e) {
+        uni.showToast({ title: '操作失败', icon: 'none' });
       }
     }
   });
@@ -1454,6 +1627,42 @@ onMounted(() => {
   transform: translate(-50%, -50%) rotate(-45deg);
 }
 
+/* 左滑删除 */
+.swipe-row {
+  position: relative;
+  overflow: hidden;
+}
+
+.swipe-content {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 20rpx 24rpx;
+  z-index: 2;
+  background: white;
+  transition: transform 0.15s ease;
+}
+
+.swipe-delete {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 140rpx;
+  background: #ef4444;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1;
+  border-radius: 0 16rpx 16rpx 0;
+}
+
+.swipe-delete-text {
+  color: white;
+  font-size: 28rpx;
+  font-weight: bold;
+}
+
 .menu-divider {
   height: 1rpx;
   background: #f9fafb;
@@ -1469,6 +1678,7 @@ onMounted(() => {
 .status-pending { color: #f59e0b; margin-left: 12rpx; }
 .status-paid { color: #3b82f6; margin-left: 12rpx; }
 .status-active { color: #22c55e; margin-left: 12rpx; }
+.status-refund-pending { color: #f97316; margin-left: 12rpx; font-weight: bold; }
 .status-refunded { color: #ef4444; margin-left: 12rpx; }
 .status-cancelled { color: #6b7280; margin-left: 12rpx; }
 .status-expired { color: #ef4444; margin-left: 12rpx; }
@@ -1720,6 +1930,16 @@ onMounted(() => {
 .action-btn.refund {
   background: #fee2e2;
   color: #ef4444;
+}
+
+.action-btn.approve-refund {
+  background: #dcfce7;
+  color: #16a34a;
+}
+
+.action-btn.reject-refund {
+  background: #fff7ed;
+  color: #ea580c;
 }
 
 .action-btn.delete {

@@ -8,7 +8,7 @@ const getBaseURL = () => {
   if (import.meta.env.DEV) {
     return '/api'
   }
-  return 'https://yizhancs.cn/api'
+  return 'http://localhost:3000/api'
 }
 
 const service = axios.create({
@@ -415,6 +415,20 @@ export const publicApi = {
     headers: { 'Content-Type': 'multipart/form-data' },
     timeout: 0
   }),
+  // 简单导入
+  simpleImport: (formData) => service.post('/admin/question-bank/simple-import', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 0
+  }),
+  getSimpleTemplateUrl: () => '/api/admin/question-bank/simple-import-template',
+  // 章节计数重算
+  recalculateChapterCounts: (bookId) => service.post('/admin/question-bank/recalculate-chapter-counts', { bookId }),
+  // 题库配置
+  configureBook: (data) => service.post('/admin/question-bank/configure-book', data),
+  // 重建孤立章节
+  rebuildOrphanChapters: (data) => service.post('/admin/question-bank/rebuild-orphan-chapters', data),
+  // 批量分配题目到章节
+  batchAssignChapter: (data) => service.post('/admin/question-bank/batch-assign-chapter', data),
   getExcelTemplateUrl: () => '/api/admin/question-bank/excel-template',
   structureBook: (data) => service.post('/question-bank/structure', data),
   getFeedbacks: (params) => service.get('/admin/question-bank/feedbacks', { params }),
@@ -523,6 +537,7 @@ Object.assign(adminApi, {
   getMembershipOrderDetail: (orderNo) => service.get(`/admin/membership/orders/${orderNo}`),
   updateMembershipOrderStatus: (orderNo, status) => service.put(`/admin/membership/orders/${orderNo}/status`, { status }),
   refundMembershipOrder: (orderNo) => service.post(`/admin/membership/orders/${orderNo}/refund`),
+  rejectMembershipOrder: (orderNo, reason) => service.post(`/admin/membership/orders/${orderNo}/reject-refund`, { reason }),
   deleteMembershipOrder: (orderNo) => service.delete(`/admin/membership/orders/${orderNo}`),
 
   getMemberships: (params) => service.get('/admin/membership/memberships', { params }),

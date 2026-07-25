@@ -153,7 +153,15 @@ export default {
     return request({
       url: `/admin/membership/orders/${orderId}/refund`,
       method: 'POST',
-      data: { refundReason }
+      data: { reason: refundReason }
+    })
+  },
+
+  rejectRefund: (orderId, reason) => {
+    return request({
+      url: `/admin/membership/orders/${orderId}/reject-refund`,
+      method: 'POST',
+      data: { reason }
     })
   },
 

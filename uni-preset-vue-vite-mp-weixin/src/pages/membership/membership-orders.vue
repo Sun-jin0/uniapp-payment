@@ -78,6 +78,9 @@
         <view class="order-footer" v-if="canRefund(item)">
           <button class="refund-btn" @tap.stop="refundOrder(item)">申请退款</button>
         </view>
+        <view class="order-footer" v-if="canCancelRefund(item)">
+          <view class="refund-pending-tip">退款审核中，请等待管理员处理</view>
+        </view>
         <view class="order-footer" v-if="canDelete(item)">
           <button class="delete-btn" @tap.stop="deleteOrder(item)">删除订单</button>
         </view>
@@ -109,6 +112,7 @@ const getStatusClass = (status) => {
     pending: 'status-pending',
     paid: 'status-paid',
     active: 'status-active',
+    refund_pending: 'status-refund-pending',
     refunded: 'status-refunded',
     cancelled: 'status-cancelled'
   };
@@ -120,6 +124,7 @@ const getStatusText = (status) => {
     pending: '待支付',
     paid: '已支付',
     active: '已激活',
+    refund_pending: '退款审核中',
     refunded: '已退款',
     cancelled: '已取消'
   };
@@ -168,6 +173,11 @@ const canDelete = (item) => {
   return item.status === 'cancelled' || item.status === 'refunded';
 };
 
+// 退款审核中也可以删除
+const canCancelRefund = (item) => {
+  return item.status === 'refund_pending';
+};
+
 const deleteOrder = async (item) => {
   uni.showModal({
     title: '确认删除',
@@ -200,14 +210,14 @@ const refundOrder = async (item) => {
       try {
         const res = await membershipApi.refundOrder(item.order_no, r.content);
         if (res.code === 0) {
-          uni.showToast({ title: '退款成功', icon: 'success' });
+          uni.showToast({ title: '退款申请已提交，请等待审核', icon: 'none' });
           loadOrders();
           loadMembership();
         } else {
-          uni.showToast({ title: res.message || '退款失败', icon: 'none' });
+          uni.showToast({ title: res.message || '申请失败', icon: 'none' });
         }
       } catch (e) {
-        uni.showToast({ title: '退款失败', icon: 'none' });
+        uni.showToast({ title: '申请失败', icon: 'none' });
       }
     }
   });
@@ -240,24 +250,58 @@ const nextPage = () => {
 };
 
 const payOrder = async (item) => {
-  uni.showModal({
-    title: '确认支付',
-    content: `支付 ¥${item.final_price} 开通会员？`,
-    success: async (r) => {
-      if (!r.confirm) return;
-      try {
-        const res = await membershipApi.payOrder(item.order_no);
-        if (res.code === 0) {
-          uni.showToast({ title: '支付成功', icon: 'success' });
-          loadOrders();
-        } else {
-          uni.showToast({ title: res.message || '支付失败', icon: 'none' });
-        }
-      } catch (e) {
-        uni.showToast({ title: '支付失败', icon: 'none' });
-      }
+  // #ifdef MP-WEIXIN
+  try {
+    uni.showLoading({ title: '发起支付...' });
+    // 1. 获取最新登录 code
+    const loginRes = await new Promise((resolve, reject) => {
+      uni.login({
+        provider: 'weixin',
+        success: resolve,
+        fail: reject
+      });
+    });
+
+    // 2. 获取虚拟支付签名参数
+    const signRes = await membershipApi.getVirtualPaySign({
+      orderNo: item.order_no,
+      code: loginRes.code
+    });
+
+    uni.hideLoading();
+
+    if (signRes.code !== 0) {
+      uni.showToast({ title: signRes.message || '获取支付参数失败', icon: 'none' });
+      return;
     }
-  });
+
+    // 3. 调起微信虚拟支付
+    wx.requestVirtualPayment({
+      signData: signRes.data.signData,
+      paySig: signRes.data.paySig,
+      signature: signRes.data.signature,
+      mode: signRes.data.mode,
+      success: () => {
+        uni.showToast({ title: '支付成功', icon: 'success' });
+        setTimeout(() => loadOrders(), 1500);
+      },
+      fail: (err) => {
+        if (err.errCode === -2) {
+          uni.showToast({ title: '支付已取消', icon: 'none' });
+        } else {
+          uni.showToast({ title: err.errMsg || '支付失败', icon: 'none' });
+        }
+      }
+    });
+  } catch (e) {
+    uni.hideLoading();
+    uni.showToast({ title: '支付失败，请稍后重试', icon: 'none' });
+  }
+  // #endif
+
+  // #ifndef MP-WEIXIN
+  uni.showToast({ title: '当前环境暂不支持支付', icon: 'none' });
+  // #endif
 };
 
 const cancelOrder = async (item) => {
@@ -447,6 +491,7 @@ onMounted(() => {
 .status-pending { color: #f59e0b; font-size: 26rpx; }
 .status-paid { color: #3b82f6; font-size: 26rpx; }
 .status-active { color: #22c55e; font-size: 26rpx; }
+.status-refund-pending { color: #ef4444; font-size: 26rpx; }
 .status-refunded { color: #ef4444; font-size: 26rpx; }
 .status-cancelled { color: #6b7280; font-size: 26rpx; }
 
@@ -509,6 +554,14 @@ onMounted(() => {
   font-size: 26rpx;
   border-radius: 12rpx;
   line-height: 70rpx;
+}
+
+.refund-pending-tip {
+  flex: 1;
+  text-align: center;
+  color: #ef4444;
+  font-size: 24rpx;
+  padding: 16rpx 0;
 }
 
 .delete-btn {

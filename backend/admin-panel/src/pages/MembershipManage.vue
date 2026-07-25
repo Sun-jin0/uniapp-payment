@@ -159,6 +159,7 @@
               <el-option label="待支付" value="pending" />
               <el-option label="已支付" value="paid" />
               <el-option label="已激活" value="active" />
+              <el-option label="退款审核中" value="refund_pending" />
               <el-option label="已退款" value="refunded" />
               <el-option label="已取消" value="cancelled" />
             </el-select>
@@ -176,18 +177,22 @@
           <el-table-column prop="final_price" label="实付" width="100">
             <template #default="{ row }">¥{{ row.final_price }}</template>
           </el-table-column>
-          <el-table-column prop="status" label="状态" width="100">
+          <el-table-column prop="status" label="状态" width="110">
             <template #default="{ row }">
               <el-tag :type="getOrderStatusType(row.status)" size="small">{{ getOrderStatusText(row.status) }}</el-tag>
             </template>
           </el-table-column>
+          <el-table-column prop="refund_reason" label="退款原因" width="150" show-overflow-tooltip>
+            <template #default="{ row }">{{ row.refund_reason || '-' }}</template>
+          </el-table-column>
           <el-table-column prop="created_at" label="创建时间" width="170">
             <template #default="{ row }">{{ formatTime(row.created_at) }}</template>
           </el-table-column>
-          <el-table-column label="操作" width="220" fixed="right">
+          <el-table-column label="操作" width="280" fixed="right">
             <template #default="{ row }">
               <el-button type="primary" size="small" @click="viewOrder(row)">详情</el-button>
-              <el-button v-if="row.status === 'paid'" type="warning" size="small" @click="refundOrder(row)">退款</el-button>
+              <el-button v-if="row.status === 'refund_pending'" type="warning" size="small" @click="approveRefund(row)">通过退款</el-button>
+              <el-button v-if="row.status === 'refund_pending'" type="danger" size="small" @click="rejectRefund(row)">驳回</el-button>
               <el-button type="danger" size="small" @click="deleteOrder(row)">删除</el-button>
             </template>
           </el-table-column>
@@ -281,6 +286,10 @@
           <el-input-number v-model="cardForm.duration_days" :min="0" />
           <span class="form-tip">0 表示永久</span>
         </el-form-item>
+        <el-form-item label="虚拟支付道具ID">
+          <el-input v-model="cardForm.product_id" placeholder="在微信虚拟支付后台配置的productId" />
+          <div class="form-tip">每种会员卡对应一个productId，如 vip_monthly、vip_yearly</div>
+        </el-form-item>
         <el-form-item label="描述">
           <el-input v-model="cardForm.description" type="textarea" />
         </el-form-item>
@@ -373,6 +382,8 @@
         <el-descriptions-item label="原价">¥{{ orderDetail.original_price }}</el-descriptions-item>
         <el-descriptions-item label="实付">¥{{ orderDetail.final_price }}</el-descriptions-item>
         <el-descriptions-item label="状态">{{ getOrderStatusText(orderDetail.status) }}</el-descriptions-item>
+        <el-descriptions-item label="退款原因" v-if="orderDetail.refund_reason">{{ orderDetail.refund_reason }}</el-descriptions-item>
+        <el-descriptions-item label="驳回原因" v-if="orderDetail.reject_reason">{{ orderDetail.reject_reason }}</el-descriptions-item>
         <el-descriptions-item label="创建时间">{{ formatTime(orderDetail.created_at) }}</el-descriptions-item>
         <el-descriptions-item label="支付时间">{{ formatTime(orderDetail.paid_at) }}</el-descriptions-item>
       </el-descriptions>
@@ -445,7 +456,7 @@ const settings = ref({
 const cardDialogVisible = ref(false)
 const editingCard = ref(null)
 const cardForm = reactive({
-  display_name: '', card_key: '', price: 0, original_price: 0, duration_days: 30, description: '', enabled: 1
+  display_name: '', card_key: '', price: 0, original_price: 0, duration_days: 30, description: '', enabled: 1, product_id: ''
 })
 
 const activationCodeDialogVisible = ref(false)
@@ -489,12 +500,12 @@ const formatTime = (timeStr) => {
 }
 
 const getOrderStatusType = (status) => {
-  const map = { pending: 'info', paid: 'warning', active: 'success', refunded: 'info', cancelled: 'info' }
+  const map = { pending: 'info', paid: 'warning', active: 'success', refund_pending: 'danger', refunded: 'info', cancelled: 'info' }
   return map[status] || 'info'
 }
 
 const getOrderStatusText = (status) => {
-  const map = { pending: '待支付', paid: '已支付', active: '已激活', refunded: '已退款', cancelled: '已取消' }
+  const map = { pending: '待支付', paid: '已支付', active: '已激活', refund_pending: '退款审核中', refunded: '已退款', cancelled: '已取消' }
   return map[status] || status
 }
 
@@ -543,14 +554,14 @@ const loadCardTypes = async () => {
 const loadActivationCodes = async () => {
   try {
     const res = await adminApi.getActivationCodes()
-    activationCodes.value = res.data || []
+    activationCodes.value = res.data?.list || res.data || []
   } catch (e) { console.error(e) }
 }
 
 const loadDiscounts = async () => {
   try {
     const res = await adminApi.getDiscounts()
-    discounts.value = res.data || []
+    discounts.value = res.data?.list || res.data || []
   } catch (e) { console.error(e) }
 }
 
@@ -597,7 +608,7 @@ const loadSettings = async () => {
 // 会员卡操作
 const openCardAdd = () => {
   editingCard.value = null
-  Object.assign(cardForm, { display_name: '', card_key: '', price: 0, original_price: 0, duration_days: 30, description: '', enabled: 1 })
+  Object.assign(cardForm, { display_name: '', card_key: '', price: 0, original_price: 0, duration_days: 30, description: '', enabled: 1, product_id: '' })
   cardDialogVisible.value = true
 }
 
@@ -608,7 +619,8 @@ const editCard = (row) => {
     original_price: row.original_price,
     duration_days: row.duration_days || 0,
     description: row.description || '',
-    enabled: row.enabled
+    enabled: row.enabled,
+    product_id: row.product_id || ''
   })
   cardDialogVisible.value = true
 }
@@ -620,7 +632,8 @@ const saveCard = async () => {
       original_price: cardForm.original_price,
       duration_days: cardForm.duration_days,
       description: cardForm.description,
-      enabled: cardForm.enabled
+      enabled: cardForm.enabled,
+      product_id: cardForm.product_id || null
     }
     if (editingCard.value) {
       await adminApi.updateCardType(editingCard.value.id, data)
@@ -774,14 +787,32 @@ const viewOrder = async (row) => {
   } catch (e) { ElMessage.error('加载失败') }
 }
 
-const refundOrder = async (row) => {
+const approveRefund = async (row) => {
   try {
-    await ElMessageBox.confirm('确定对该订单进行退款吗？', '提示', { type: 'warning' })
+    await ElMessageBox.confirm(
+      `确定通过订单 ${row.order_no} 的退款申请吗？通过后将收回该用户的会员权益。`,
+      '审核通过退款',
+      { type: 'warning', confirmButtonText: '确认通过', cancelButtonText: '取消' }
+    )
     await adminApi.refundMembershipOrder(row.order_no)
-    ElMessage.success('退款成功')
+    ElMessage.success('退款审核通过，会员权益已收回')
     loadOrders()
     loadStats()
-  } catch (e) { if (e !== 'cancel') ElMessage.error('退款失败') }
+  } catch (e) { if (e !== 'cancel') ElMessage.error('操作失败') }
+}
+
+const rejectRefund = async (row) => {
+  try {
+    const { value } = await ElMessageBox.prompt('请输入驳回原因', '驳回退款申请', {
+      confirmButtonText: '确认驳回',
+      cancelButtonText: '取消',
+      inputPlaceholder: '如：不符合退款条件',
+      inputValidator: (val) => val ? true : '请输入驳回原因'
+    })
+    await adminApi.rejectMembershipOrder(row.order_no, value)
+    ElMessage.success('退款申请已驳回')
+    loadOrders()
+  } catch (e) { if (e !== 'cancel') ElMessage.error('操作失败') }
 }
 
 const deleteOrder = async (row) => {

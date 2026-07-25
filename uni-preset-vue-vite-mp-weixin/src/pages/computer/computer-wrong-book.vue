@@ -82,17 +82,7 @@
               <SvgIcon name="delete" size="32" fill="#ff4d4f" />
             </view>
           </view>
-          <!-- 每15个显示一个广告 -->
-          <!-- #ifdef MP-WEIXIN -->
-          <view v-if="(index + 1) % 15 === 0" class="ad-container">
-            <ad-custom 
-              unit-id="adunit-f1d0e339a07022e6" 
-              @load="adLoad" 
-              @error="adError" 
-              @close="adClose"
-            ></ad-custom>
-          </view>
-          <!-- #endif -->
+
         </template>
       </view>
       <view v-else class="empty-state">
@@ -114,19 +104,6 @@ const scrollHeight = ref('0px');
 const loading = ref(true);
 const wrongQuestions = ref([]);
 const masteredCount = ref(0);
-
-// 原生模板广告事件监听
-const adLoad = () => {
-  console.log('原生模板广告加载成功');
-};
-
-const adError = (err) => {
-  console.error('原生模板广告加载失败', err);
-};
-
-const adClose = () => {
-  console.log('原生模板广告关闭');
-};
 
 onMounted(async () => {
   await fetchWrongQuestions();
@@ -304,14 +281,6 @@ const goBack = () => {
 </script>
 
 <style lang="scss" scoped>
-/* 原生模板广告容器 */
-.ad-container {
-  margin: 20rpx 24rpx;
-  background: #fff;
-  border-radius: 16rpx;
-  overflow: hidden;
-}
-
 .container {
   min-height: 100vh;
   background-color: #f5f7fa;

@@ -1,7 +1,7 @@
-﻿﻿<script setup>
+﻿<script setup>
 import { ref, onMounted, computed, watch, nextTick } from 'vue';
 import { onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app';
-import { onLoad } from '@dcloudio/uni-app';
+import { onLoad, onShow } from '@dcloudio/uni-app';
 import { request, BASE_URL } from '../../api/request';
 import medicalApi from '../../api/medical';
 import publicApi from '../../api/public';
@@ -10,7 +10,7 @@ import SvgIcon from '../../components/SvgIcon/SvgIcon.vue';
 import MpHtml from './components/mp-html/mp-html.vue';
 import { checkTextContent } from '@/utils/contentSecurity.js';
 import MembershipModal from '@/components/MembershipModal/MembershipModal.vue';
-import { checkAccess, recordQuestionView, getFreeLimit } from '@/composables/useMembershipCheck.js';
+import { checkAccess, recordQuestionView, getFreeLimit, checkAndCountGlobal, getGlobalViewCount, isGlobalOverLimit, hasValidMembershipLocal } from '@/composables/useMembershipCheck.js';
 
 // 检测内容是否包含 LaTeX 公式或代码块
 const hasLatex = (text) => {
@@ -215,15 +215,34 @@ const showMemberModal = ref(false);
 const memberSubjectKey = ref('computer');
 const memberPriceInfo = ref(null);
 
-const closeMemberModal = () => { showMemberModal.value = false; };
+// ========== 全局共享计数器 ==========
+const remainFreeCount = ref(FREE_LIMIT - getGlobalViewCount());
+
+const refreshRemainCount = () => {
+  remainFreeCount.value = Math.max(0, FREE_LIMIT - getGlobalViewCount());
+};
+
+/**
+ * 检查全局计数器并弹窗 —— 核心拦截函数
+ */
+const checkAndCount = () => {
+  if (isMember.value) return true;
+  const result = checkAndCountGlobal('computer');
+  if (!result.canAccess) {
+    memberPriceInfo.value = result.subjectInfo;
+    showMemberModal.value = true;
+    return false;
+  }
+  refreshRemainCount();
+  return true;
+};
+
+const closeMemberModal = () => {
+  showMemberModal.value = false;
+};
 const onMemberSubscribeSuccess = () => { isMember.value = true; showMemberModal.value = false; };
 const onMemberLoginRequired = () => {
   showMemberModal.value = false;
-  uni.showModal({
-    title: '提示', content: '请先登录后再开通会员',
-    confirmText: '去登录',
-    success: (res) => { if (res.confirm) uni.navigateTo({ url: '/pages/login/login' }); }
-  });
 };
 
 const statusBarHeight = ref(0);
@@ -339,6 +358,17 @@ onLoad((options) => {
   // 在 onLoad 中调用 fetchQuestions，确保参数已设置
   fetchQuestions();
   fetchRelatedArticles();
+  // 检查本地会员状态
+  if (hasValidMembershipLocal('computer')) {
+    isMember.value = true;
+  }
+});
+
+// 页面重新显示时刷新会员状态
+onShow(() => {
+  if (hasValidMembershipLocal('computer')) {
+    isMember.value = true;
+  }
 });
 
 // 从 URL 中提取参数
@@ -1820,18 +1850,12 @@ const confirmAnswer = async (index) => {
 };
 
 const jumpToQuestion = async (index) => {
+  // 使用全局共享计数器检查
+  if (!checkAndCount()) return;
+
   currentIndex.value = index;
   scrollTop.value = 0;
   showAnswerSheet.value = false;
-
-  // 会员检查：第20题及以后需要检查会员状态
-  if (index >= FREE_LIMIT && !isMember.value) {
-    const result = checkAccess('computer', index);
-    if (result.showPrompt && !result.canAccess) {
-      memberPriceInfo.value = result.subjectInfo;
-      showMemberModal.value = true;
-    }
-  }
 
   // 记录做题次数
   recordQuestionView('computer');
@@ -1975,18 +1999,12 @@ const onScroll = (e) => {
 
 const goToPrevQuestion = async () => {
   if (currentIndex.value > 0) {
+    // 使用全局共享计数器检查
+    if (!checkAndCount()) return;
+
     const newIndex = currentIndex.value - 1;
     currentIndex.value = newIndex;
     scrollTop.value = 0;
-
-    // 会员检查：第20题及以后需要检查会员状态
-    if (newIndex >= FREE_LIMIT && !isMember.value) {
-      const result = checkAccess('computer', newIndex);
-      if (result.showPrompt && !result.canAccess) {
-        memberPriceInfo.value = result.subjectInfo;
-        showMemberModal.value = true;
-      }
-    }
 
     // 记录做题次数
     recordQuestionView('computer');
@@ -1998,18 +2016,12 @@ const goToPrevQuestion = async () => {
 
 const goToNextQuestion = async () => {
   if (currentIndex.value < totalCount.value - 1) {
+    // 使用全局共享计数器检查
+    if (!checkAndCount()) return;
+
     const newIndex = currentIndex.value + 1;
     currentIndex.value = newIndex;
     scrollTop.value = 0;
-
-    // 会员检查：第20题及以后需要检查会员状态
-    if (newIndex >= FREE_LIMIT && !isMember.value) {
-      const result = checkAccess('computer', newIndex);
-      if (result.showPrompt && !result.canAccess) {
-        memberPriceInfo.value = result.subjectInfo;
-        showMemberModal.value = true;
-      }
-    }
 
     // 记录做题次数
     recordQuestionView('computer');
@@ -2407,19 +2419,6 @@ const preprocessContent = (content) => {
   return text;
 };
 
-// 广告事件处理
-const adLoad = () => {
-  console.log('原生模板广告加载成功');
-};
-
-const adError = (err) => {
-  console.error('原生模板广告加载失败', err);
-};
-
-const adClose = () => {
-  console.log('原生模板广告关闭');
-};
-
 const openCorrection = (question) => {
   showFeedback.value = true;
 };
@@ -2513,6 +2512,15 @@ onShareTimeline(() => {
       <view class="progress-bar-bg">
         <view class="progress-active" :style="{ width: progress + '%' }"></view>
       </view>
+
+      <!-- 会员状态提示 -->
+      <view class="membership-status-bar" v-if="!isMember && remainFreeCount > 0">
+        <text class="status-text">今日剩余免费: {{ remainFreeCount }}次</text>
+        <view class="status-progress">
+          <view class="status-progress-fill" :style="{ width: ((FREE_LIMIT - remainFreeCount) / FREE_LIMIT * 100) + '%' }"></view>
+        </view>
+      </view>
+
     </view>
 
     <!-- 练习内容区域 -->
@@ -3709,6 +3717,37 @@ onShareTimeline(() => {
       transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1);
     }
   }
+
+  /* 会员状态提示条 */
+  .membership-status-bar {
+    display: flex;
+    align-items: center;
+    padding: 8rpx 20rpx;
+    margin-top: 4rpx;
+    gap: 12rpx;
+
+    .status-text {
+      font-size: 22rpx;
+      color: #ff9800;
+      white-space: nowrap;
+    }
+
+    .status-progress {
+      flex: 1;
+      height: 8rpx;
+      background: #fff3e0;
+      border-radius: 4rpx;
+      overflow: hidden;
+
+      .status-progress-fill {
+        height: 100%;
+        background: #ff9800;
+        border-radius: 4rpx;
+        transition: width 0.3s;
+      }
+    }
+
+  }
 }
 
 .content-area {
@@ -4189,10 +4228,6 @@ onShareTimeline(() => {
 }
 
 .notes-section {
-  .ad-container {
-    margin-bottom: 20rpx;
-    width: 100%;
-  }
 
   .notes-header {
     display: flex;

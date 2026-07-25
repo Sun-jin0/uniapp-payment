@@ -78,9 +78,14 @@ const wechatLogin = async (req, res) => {
       return res.status(500).json(errorResponse(`微信登录失败: ${errmsg}`));
     }
 
-    // 2. 确保 openid 字段存在 (自动迁移)
+    // 2. 确保 openid 和 session_key 字段存在 (自动迁移)
     try {
       await pool.query('ALTER TABLE users ADD COLUMN openid VARCHAR(255) UNIQUE AFTER phone');
+    } catch (e) {
+      // Ignore if column exists
+    }
+    try {
+      await pool.query('ALTER TABLE users ADD COLUMN session_key VARCHAR(128) DEFAULT NULL COMMENT "微信session_key(虚拟支付签名用)" AFTER openid');
     } catch (e) {
       // Ignore if column exists
     }
@@ -107,7 +112,10 @@ const wechatLogin = async (req, res) => {
       // 邀请功能已删除
     }
 
-    // 4. 更新最后登录时间
+    // 4. 更新最后登录时间 + 保存 session_key（虚拟支付签名需要）
+    if (session_key) {
+      await pool.query('UPDATE users SET session_key = ? WHERE id = ?', [session_key, user.id]);
+    }
     await User.updateById(user.id, { lastLoginDate: new Date() });
 
     // 5. 生成 Token

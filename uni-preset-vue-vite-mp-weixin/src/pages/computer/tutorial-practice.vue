@@ -9,6 +9,15 @@
       <view class="placeholder"></view>
     </view>
 
+    <!-- 会员状态提示 -->
+    <view class="membership-status-bar" v-if="!isMember && remainFreeCount > 0">
+      <text class="status-text">今日剩余免费: {{ remainFreeCount }}次</text>
+      <view class="status-progress">
+        <view class="status-progress-fill" :style="{ width: ((FREE_LIMIT - remainFreeCount) / FREE_LIMIT * 100) + '%' }"></view>
+      </view>
+    </view>
+
+
     <!-- 题目内容 -->
     <scroll-view class="main-content" scroll-y>
       <view v-if="loading" class="loading-state">
@@ -109,7 +118,7 @@ import { ref, computed, onMounted } from 'vue';
 import { request } from '@/api/request';
 import SvgIcon from '@/components/SvgIcon/SvgIcon.vue';
 import MembershipModal from '@/components/MembershipModal/MembershipModal.vue';
-import { checkAccess, recordQuestionView, getFreeLimit } from '@/composables/useMembershipCheck.js';
+import { checkAccess, recordQuestionView, getFreeLimit, checkAndCountGlobal, getGlobalViewCount, isGlobalOverLimit, hasValidMembershipLocal } from '@/composables/useMembershipCheck.js';
 
 const FREE_LIMIT = getFreeLimit();
 const isMember = ref(false);
@@ -117,15 +126,34 @@ const showMemberModal = ref(false);
 const memberSubjectKey = ref('computer');
 const memberPriceInfo = ref(null);
 
-const closeMemberModal = () => { showMemberModal.value = false; };
+// ========== 全局共享计数器 ==========
+const remainFreeCount = ref(FREE_LIMIT - getGlobalViewCount());
+
+const refreshRemainCount = () => {
+  remainFreeCount.value = Math.max(0, FREE_LIMIT - getGlobalViewCount());
+};
+
+/**
+ * 检查全局计数器并弹窗 —— 核心拦截函数
+ */
+const checkAndCount = () => {
+  if (isMember.value) return true;
+  const result = checkAndCountGlobal('computer');
+  if (!result.canAccess) {
+    memberPriceInfo.value = result.subjectInfo;
+    showMemberModal.value = true;
+    return false;
+  }
+  refreshRemainCount();
+  return true;
+};
+
+const closeMemberModal = () => {
+  showMemberModal.value = false;
+};
 const onMemberSubscribeSuccess = () => { isMember.value = true; showMemberModal.value = false; };
 const onMemberLoginRequired = () => {
   showMemberModal.value = false;
-  uni.showModal({
-    title: '提示', content: '请先登录后再开通会员',
-    confirmText: '去登录',
-    success: (res) => { if (res.confirm) uni.navigateTo({ url: '/pages/login/login' }); }
-  });
 };
 
 const statusBarHeight = ref(0);
@@ -163,6 +191,10 @@ onMounted(async () => {
   
   if (chapterId.value) {
     await fetchQuestions();
+  }
+  // 检查本地会员状态
+  if (hasValidMembershipLocal('computer')) {
+    isMember.value = true;
   }
 });
 
@@ -224,19 +256,13 @@ const toggleAnswer = () => {
 
 const prevQuestion = () => {
   if (currentIndex.value > 0) {
+    // 使用全局共享计数器检查
+    if (!checkAndCount()) return;
+
     const newIndex = currentIndex.value - 1;
     currentIndex.value = newIndex;
     selectedAnswer.value = null;
     showAnswer.value = false;
-
-    // 会员检查：第20题及以后需要检查会员状态
-    if (newIndex >= FREE_LIMIT && !isMember.value) {
-      const result = checkAccess('computer', newIndex);
-      if (result.showPrompt && !result.canAccess) {
-        memberPriceInfo.value = result.subjectInfo;
-        showMemberModal.value = true;
-      }
-    }
 
     // 记录做题次数
     recordQuestionView('computer');
@@ -245,19 +271,13 @@ const prevQuestion = () => {
 
 const nextQuestion = () => {
   if (currentIndex.value < questions.value.length - 1) {
+    // 使用全局共享计数器检查
+    if (!checkAndCount()) return;
+
     const newIndex = currentIndex.value + 1;
     currentIndex.value = newIndex;
     selectedAnswer.value = null;
     showAnswer.value = false;
-
-    // 会员检查：第20题及以后需要检查会员状态
-    if (newIndex >= FREE_LIMIT && !isMember.value) {
-      const result = checkAccess('computer', newIndex);
-      if (result.showPrompt && !result.canAccess) {
-        memberPriceInfo.value = result.subjectInfo;
-        showMemberModal.value = true;
-      }
-    }
 
     // 记录做题次数
     recordQuestionView('computer');
@@ -276,6 +296,37 @@ const goBack = () => {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+/* 会员状态提示条 */
+.membership-status-bar {
+  display: flex;
+  align-items: center;
+  padding: 8rpx 20rpx;
+  gap: 12rpx;
+  background: #fff;
+  flex-shrink: 0;
+
+  .status-text {
+    font-size: 22rpx;
+    color: #ff9800;
+    white-space: nowrap;
+  }
+
+  .status-progress {
+    flex: 1;
+    height: 8rpx;
+    background: #fff3e0;
+    border-radius: 4rpx;
+    overflow: hidden;
+
+    .status-progress-fill {
+      height: 100%;
+      background: #ff9800;
+      border-radius: 4rpx;
+      transition: width 0.3s;
+    }
+  }
 }
 
 .nav-header {
