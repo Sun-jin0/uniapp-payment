@@ -1509,12 +1509,16 @@ const confirmBatchImport = async () => {
 <style scoped>
 .video-admin {
   padding: 20px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
 }
-.header { margin-bottom: 20px; }
+.header { margin-bottom: 20px; flex-shrink: 0; }
 .manage-layout {
   display: flex;
-  height: calc(100vh - 250px);
+  flex: 1;
   border: 1px solid #eee;
+  overflow: hidden;
 }
 .manage-sidebar {
   width: 250px;

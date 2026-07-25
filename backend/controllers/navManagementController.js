@@ -152,18 +152,49 @@ const getNavCategories = async (req, res) => {
     const subject = subjects[0];
     let categories = [];
 
-    // 2. 如果科目有 subject_code，从 public_categories 获取二级类目（公共题库分类）
+    // 2. 如果科目有 subject_code，从 public_categories 获取二级类目（公共题库分类）及其三级子分类
     if (subject.subject_code) {
+      // 获取二级分类
       const [publicCats] = await pool.query(
         'SELECT id, name, "" as description, "" as page_path, sort, COALESCE(is_public, 1) as is_public FROM public_categories WHERE subject = ? AND level = 2 ORDER BY sort ASC, id ASC',
         [subject.subject_code]
       );
-      console.log('公共题库分类:', subject.subject_code, publicCats);
-      const formattedPublicCats = publicCats.map(cat => ({
-        ...cat,
-        id: `public_${cat.id}`,
-        source: 'public'
-      }));
+      
+      // 获取三级分类
+      const secondLevelIds = publicCats.map(c => c.id);
+      let thirdLevelCats = [];
+      if (secondLevelIds.length > 0) {
+        const placeholders = secondLevelIds.map(() => '?').join(',');
+        const [thirdCats] = await pool.query(
+          `SELECT id, name, parentId, "" as description, "" as page_path, sort, COALESCE(is_public, 1) as is_public FROM public_categories WHERE subject = ? AND level = 3 AND parentId IN (${placeholders}) ORDER BY sort ASC, id ASC`,
+          [subject.subject_code, ...secondLevelIds]
+        );
+        thirdLevelCats = thirdCats;
+      }
+      
+      const formattedPublicCats = publicCats.map(cat => {
+        // 找到该二级分类下的三级分类
+        const children = thirdLevelCats
+          .filter(tc => tc.parentId === cat.id)
+          .map(tc => ({
+            ...tc,
+            id: `public_${tc.id}`,
+            parentId: `public_${tc.parentId}`,
+            source: 'public',
+            level: 3,
+            is_public: 1,
+            children: []
+          }));
+        return {
+          ...cat,
+          id: `public_${cat.id}`,
+          rawId: cat.id,
+          source: 'public',
+          level: 2,
+          is_public: 1,
+          children
+        };
+      });
       categories = [...categories, ...formattedPublicCats];
     }
 
@@ -172,13 +203,14 @@ const getNavCategories = async (req, res) => {
       'SELECT id, name, description, page_path, sort, status FROM nav_categories WHERE subject_id = ? AND (status = 1 OR status IS NULL) ORDER BY sort ASC, id ASC',
       [subjectId]
     );
-    console.log('非公共题库分类原始数据:', subjectId, navCats);
     const formattedNavCats = navCats.map(cat => ({
       ...cat,
       is_public: 0,  // nav_categories 表中的分类一定是非公共题库
-      source: 'nav'
+      source: 'nav',
+      level: 2,
+      children: []
     }));
-    console.log('非公共题库分类格式化后:', subjectId, formattedNavCats);
+
     categories = [...categories, ...formattedNavCats];
 
     // 4. 按 sort 统一排序，公共和非公共混排
@@ -194,7 +226,6 @@ const getNavCategories = async (req, res) => {
       return 0;
     });
     
-    console.log('最终返回的分类:', subjectId, categories);
     res.json(successResponse(categories));
   } catch (error) {
     console.error('getNavCategories error:', error);
@@ -270,53 +301,54 @@ const updatePublicCategory = async (req, res) => {
   const connection = await pool.getConnection();
   try {
     let { id } = req.params;
-    const { name, sort, subject_id } = req.body;
+    const { name, sort, subject, subject_id } = req.body;
     
     // Handle prefixed ID
     if (typeof id === 'string' && id.startsWith('public_')) {
       id = id.replace('public_', '');
     }
     
-    // 如果传了 subject_id，我们需要获取对应的 subject_code
-    let subjectCode = null;
+    // 获取当前分类信息，判断是二级还是三级
+    const [catRows] = await connection.query('SELECT id, name, level, parentId, subject FROM public_categories WHERE id = ?', [id]);
+    if (catRows.length === 0) {
+      return res.status(404).json(errorResponse('分类不存在'));
+    }
+    const oldCat = catRows[0];
+    
+    // 确定 subject_code
+    let subjectCode = subject || oldCat.subject;
     if (subject_id) {
-      console.log('Updating public category, subject_id:', subject_id);
       const [subjects] = await connection.query('SELECT subject_code FROM nav_subjects WHERE id = ?', [subject_id]);
       if (subjects.length > 0) {
         subjectCode = subjects[0].subject_code;
-        console.log('Found subject_code:', subjectCode);
-      } else {
-        console.log('No subject found for id:', subject_id);
       }
     }
 
     await connection.beginTransaction();
 
-    if (subjectCode) {
-      console.log('Executing UPDATE public_categories with subjectCode:', subjectCode);
-      await connection.query(
-        'UPDATE public_categories SET name = ?, sort = ?, subject = ? WHERE id = ?',
-        [name, sort, subjectCode, id]
-      );
-      
-      // 同时更新该分类下的子分类（三级分类）的科目
-      console.log('Executing UPDATE public_categories (level 3) with subjectCode:', subjectCode, 'for parentId:', id);
+    // 更新分类本身
+    await connection.query(
+      'UPDATE public_categories SET name = ?, sort = ?, subject = ? WHERE id = ?',
+      [name, sort || 0, subjectCode, id]
+    );
+
+    if (oldCat.level === 2) {
+      // 二级分类更新：同步更新子分类和书籍
+      // 1. 同步更新三级子分类的科目
       await connection.query(
         'UPDATE public_categories SET subject = ? WHERE parentId = ? AND level = 3',
         [subjectCode, id]
       );
-      
-      // 同时更新该分类下的书籍科目
-      console.log('Executing UPDATE public_books with subjectCode:', subjectCode, 'for category_id:', id);
+      // 2. 同步更新关联书籍的 subject
       await connection.query(
         'UPDATE public_books SET subject = ? WHERE second_category_id = ?',
         [subjectCode, id]
       );
-    } else {
-      console.log('Executing UPDATE public_categories without subjectCode');
+    } else if (oldCat.level === 3) {
+      // 三级分类更新：同步更新关联书籍的 subject
       await connection.query(
-        'UPDATE public_categories SET name = ?, sort = ? WHERE id = ?',
-        [name, sort, id]
+        'UPDATE public_books SET subject = ? WHERE third_category_id = ?',
+        [subjectCode, id]
       );
     }
 
@@ -340,8 +372,58 @@ const deletePublicCategory = async (req, res) => {
       id = id.replace('public_', '');
     }
     
-    // Note: Deleting a public category might have cascade effects if books are linked.
-    // In this simple implementation, we just delete it.
+    // 获取当前分类信息
+    const [catRows] = await pool.query('SELECT id, name, level FROM public_categories WHERE id = ?', [id]);
+    if (catRows.length === 0) {
+      return res.status(404).json(errorResponse('分类不存在'));
+    }
+    const catInfo = catRows[0];
+    
+    // 检查是否有书籍关联到该分类（作为二级分类或三级分类）
+    let allBooks = [];
+    if (catInfo.level === 2) {
+      // 二级分类：检查直接关联的书籍，以及三级子分类下的书籍
+      const [booksUnderSecond] = await pool.query(
+        'SELECT id, COALESCE(title, name) as display_name FROM public_books WHERE second_category_id = ?',
+        [id]
+      );
+      const [booksUnderThird] = await pool.query(
+        `SELECT id, COALESCE(title, name) as display_name FROM public_books 
+         WHERE third_category_id IN (SELECT id FROM public_categories WHERE parentId = ? AND level = 3)`,
+        [id]
+      );
+      allBooks = [...booksUnderSecond, ...booksUnderThird];
+    } else if (catInfo.level === 3) {
+      // 三级分类：检查关联的书籍
+      const [booksUnderThird] = await pool.query(
+        'SELECT id, COALESCE(title, name) as display_name FROM public_books WHERE third_category_id = ?',
+        [id]
+      );
+      allBooks = booksUnderThird;
+    }
+    
+    if (allBooks.length > 0) {
+      const bookNames = allBooks.slice(0, 5).map(b => b.display_name || b.name || `书籍#${b.id}`).join('、');
+      const extraInfo = allBooks.length > 5 ? `等共 ${allBooks.length} 个` : `${allBooks.length} 个`;
+      return res.status(400).json(errorResponse(
+        `该分类下有${extraInfo}关联书籍（${bookNames}），请先移除或重新分配这些书籍后再删除`
+      ));
+    }
+    
+    // 检查是否有子分类（仅二级分类需要检查）
+    if (catInfo.level === 2) {
+      const [children] = await pool.query(
+        'SELECT id, name FROM public_categories WHERE parentId = ? AND level = 3',
+        [id]
+      );
+      if (children.length > 0) {
+        const childNames = children.map(c => c.name).join('、');
+        return res.status(400).json(errorResponse(
+          `该分类下有 ${children.length} 个子分类（${childNames}），请先删除子分类`
+        ));
+      }
+    }
+    
     await pool.query('DELETE FROM public_categories WHERE id = ?', [id]);
     res.json(successResponse({}));
   } catch (error) {

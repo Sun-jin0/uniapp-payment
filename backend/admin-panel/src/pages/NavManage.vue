@@ -1,18 +1,18 @@
 <template>
   <div class="nav-manage">
-    <el-container class="nav-container">
+    <div class="nav-layout">
       <!-- 左侧科目列表 -->
-      <el-aside width="300px" class="subject-aside">
+      <div class="subject-sidebar">
         <div class="section-header">
           <span class="title">左侧科目</span>
           <el-button type="primary" size="small" @click="openSubjectModal()">
             <el-icon><Plus /></el-icon>添加
           </el-button>
         </div>
-        <el-scrollbar>
-          <div 
-            v-for="subject in subjects" 
-            :key="subject.id" 
+        <el-scrollbar class="subject-list-scrollbar">
+          <div
+            v-for="subject in subjects"
+            :key="subject.id"
             class="list-item"
             :class="{ active: selectedSubjectId === subject.id }"
             @click="selectSubject(subject.id)"
@@ -32,44 +32,68 @@
           </div>
           <el-empty v-if="subjects.length === 0" description="暂无科目" :image-size="60" />
         </el-scrollbar>
-      </el-aside>
+      </div>
 
       <!-- 右侧子项列表 -->
-      <el-main class="category-main">
+      <div class="category-main">
         <div class="section-header">
           <span class="title">右侧子项 ({{ activeSubjectName }})</span>
-          <el-button 
-            type="primary" 
-            size="small" 
-            :disabled="!selectedSubjectId" 
+          <el-button
+            type="primary"
+            size="small"
+            :disabled="!selectedSubjectId"
             @click="openCategoryModal()"
           >
             <el-icon><Plus /></el-icon>添加子项
           </el-button>
         </div>
-        <el-table :data="categories" v-loading="loadingCategories" border stripe style="width: 100%" class="mt-20">
-          <el-table-column prop="id" label="ID" width="80" align="center" />
-          <el-table-column prop="name" label="名称" min-width="120">
-            <template #default="{ row }">
-              <div class="name-cell">
-                <span>{{ row.name }}</span>
-                <el-tag v-if="row.is_public" size="small" type="warning" class="ml-5">公共题库</el-tag>
-                <el-tag v-else size="small" type="info" class="ml-5">非公共</el-tag>
+        <el-scrollbar class="category-list-scrollbar">
+          <div v-if="categories.length === 0 && selectedSubjectId" class="empty-tip">暂无分类</div>
+          <!-- 二级分类 -->
+          <div v-for="cat in categories" :key="cat.id" class="cat-group">
+            <div class="cat-row cat-level-2" :class="{ 'is-public': cat.is_public }">
+              <div class="cat-row-left">
+                <el-icon v-if="cat.children && cat.children.length" class="expand-icon" @click="toggleExpand(cat)">
+                  <ArrowDown v-if="expandedIds.has(cat.id)" />
+                  <ArrowRight v-else />
+                </el-icon>
+                <span class="expand-placeholder" v-else></span>
+                <span class="cat-name">{{ cat.name }}</span>
+                <el-tag v-if="cat.is_public" size="small" type="warning">公共</el-tag>
+                <el-tag v-else size="small" type="info">非公共</el-tag>
               </div>
-            </template>
-          </el-table-column>
-          <el-table-column prop="page_path" label="跳转路径" min-width="200" show-overflow-tooltip />
-          <el-table-column prop="sort" label="排序" width="80" align="center" />
-          <el-table-column label="操作" width="150" align="center" fixed="right">
-            <template #default="{ row }">
-              <el-button size="small" @click="openCategoryModal(row)">编辑</el-button>
-              <el-button size="small" type="danger" @click="confirmDeleteCategory(row)">删除</el-button>
-            </template>
-          </el-table-column>
-        </el-table>
+              <div class="cat-row-right">
+                <span class="cat-meta">ID: {{ cat.rawId || cat.id }}</span>
+                <span class="cat-meta" v-if="cat.page_path">{{ cat.page_path }}</span>
+                <el-button size="small" text type="primary" @click="openCategoryModal(cat)">编辑</el-button>
+                <el-button
+                  v-if="cat.is_public && cat.level === 2"
+                  size="small" text type="success"
+                  @click="openSubCategoryModal(cat)"
+                >添加子分类</el-button>
+                <el-button size="small" text type="danger" @click="confirmDeleteCategory(cat)">删除</el-button>
+              </div>
+            </div>
+            <!-- 三级子分类 -->
+            <div v-if="cat.children && cat.children.length && expandedIds.has(cat.id)" class="cat-children">
+              <div v-for="child in cat.children" :key="child.id" class="cat-row cat-level-3">
+                <div class="cat-row-left">
+                  <span class="tree-line"></span>
+                  <span class="cat-name">{{ child.name }}</span>
+                  <el-tag size="small" type="success">三级</el-tag>
+                </div>
+                <div class="cat-row-right">
+                  <span class="cat-meta">ID: {{ String(child.id).replace('public_', '') }}</span>
+                  <el-button size="small" text type="primary" @click="openCategoryModal(child)">编辑</el-button>
+                  <el-button size="small" text type="danger" @click="confirmDeleteCategory(child)">删除</el-button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </el-scrollbar>
         <el-empty v-if="!selectedSubjectId" description="请先选择左侧科目" />
-      </el-main>
-    </el-container>
+      </div>
+    </div>
 
     <!-- 科目弹窗 -->
     <el-dialog
@@ -149,12 +173,35 @@
         <el-button type="primary" @click="saveCategory">保存</el-button>
       </template>
     </el-dialog>
+
+    <!-- 子分类弹窗（三级分类） -->
+    <el-dialog
+      v-model="subCategoryDialogVisible"
+      :title="editingSubCategory.id ? '编辑子分类' : '添加子分类'"
+      width="500px"
+    >
+      <el-form :model="editingSubCategory" label-width="100px">
+        <el-form-item label="父分类">
+          <el-input :model-value="editingSubCategory.parentName" disabled />
+        </el-form-item>
+        <el-form-item label="名称" required>
+          <el-input v-model="editingSubCategory.name" placeholder="如：2025考研英一" />
+        </el-form-item>
+        <el-form-item label="排序">
+          <el-input-number v-model="editingSubCategory.sort" :min="0" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="subCategoryDialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="saveSubCategory">保存</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue'
-import { Plus, Edit, Delete } from '@element-plus/icons-vue'
+import { Plus, Edit, Delete, ArrowDown, ArrowRight } from '@element-plus/icons-vue'
 import { adminApi, publicApi } from '../api'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
@@ -162,9 +209,11 @@ const subjects = ref([])
 const categories = ref([])
 const selectedSubjectId = ref(null)
 const loadingCategories = ref(false)
+const expandedIds = ref(new Set())
 
 const subjectDialogVisible = ref(false)
 const categoryDialogVisible = ref(false)
+const subCategoryDialogVisible = ref(false)
 
 const editingSubject = ref({
   id: null,
@@ -186,6 +235,15 @@ const editingCategory = ref({
   sort: 0,
   is_public: false,
   subject_id: null
+})
+
+const editingSubCategory = ref({
+  id: null,
+  name: '',
+  sort: 0,
+  parentId: null,
+  parentName: '',
+  subject: ''
 })
 
 // 监控 editingCategory 的变化
@@ -220,11 +278,29 @@ const loadCategories = async (subjectId) => {
   try {
     const res = await adminApi.getNavCategories({ subjectId })
     categories.value = res.data || []
+    // 默认展开所有有子分类的项
+    const ids = new Set()
+    categories.value.forEach(cat => {
+      if (cat.children && cat.children.length > 0) {
+        ids.add(cat.id)
+      }
+    })
+    expandedIds.value = ids
   } catch (error) {
     console.error('加载子项失败:', error)
   } finally {
     loadingCategories.value = false
   }
+}
+
+const toggleExpand = (cat) => {
+  const ids = new Set(expandedIds.value)
+  if (ids.has(cat.id)) {
+    ids.delete(cat.id)
+  } else {
+    ids.add(cat.id)
+  }
+  expandedIds.value = ids
 }
 
 // Subject Actions
@@ -298,9 +374,20 @@ const confirmDeleteSubject = (subject) => {
 // Category Actions
 const openCategoryModal = (cat = null) => {
   if (cat) {
+    // 如果是三级子分类，打开子分类弹窗
+    if (cat.level === 3) {
+      // 找到父分类
+      const parent = categories.value.find(c => 
+        c.children && c.children.some(ch => ch.id === cat.id)
+      )
+      if (parent) {
+        openSubCategoryModal(parent, cat)
+      }
+      return
+    }
+    
     // 确保 is_public 是布尔值
     const isPublic = cat.is_public === 1 || cat.is_public === true
-    console.log('打开编辑弹窗，原始数据:', cat, 'is_public:', isPublic)
     editingCategory.value = { 
       ...cat,
       is_public: isPublic,
@@ -368,7 +455,7 @@ const saveCategory = async () => {
         if (newIsPublic) {
           // 从非公共切换到公共：先删除 nav_categories，再创建 public_categories
           await adminApi.deleteNavCategory(editingCategory.value.id)
-          await adminApi.createPublicCategory({
+          await adminApi.createNavPublicCategory({
             name: categoryData.name,
             level: 2,
             subject: currentSubject.subject_code,
@@ -380,7 +467,7 @@ const saveCategory = async () => {
         } else {
           // 从公共切换到非公共：先删除 public_categories，再创建 nav_categories
           const realId = String(editingCategory.value.id).replace('public_', '')
-          await adminApi.deletePublicCategory(realId)
+          await adminApi.deleteNavPublicCategory(realId)
           await adminApi.createNavCategory({
             name: categoryData.name,
             description: categoryData.description || '',
@@ -403,7 +490,7 @@ const saveCategory = async () => {
             is_public: 1,
             parentId: firstCategoryId || categoryData.parentId || 0
           }
-          await adminApi.updatePublicCategory(realId, updateData)
+          await adminApi.updateNavPublicCategory(realId, updateData)
         } else {
           await adminApi.updateNavCategory(editingCategory.value.id, categoryData)
         }
@@ -412,7 +499,7 @@ const saveCategory = async () => {
     } else {
       // 新建分类
       if (isPublic === 1) {
-        await adminApi.createPublicCategory({
+        await adminApi.createNavPublicCategory({
           name: categoryData.name,
           level: 2,
           subject: currentSubject.subject_code,
@@ -440,6 +527,12 @@ const saveCategory = async () => {
 }
 
 const confirmDeleteCategory = (cat) => {
+  // 检查是否有子分类
+  if (cat.children && cat.children.length > 0) {
+    ElMessage.warning(`请先删除 "${cat.name}" 下的 ${cat.children.length} 个子分类`)
+    return
+  }
+  
   ElMessageBox.confirm(`确定要删除子项 "${cat.name}" 吗？`, '提示', {
     confirmButtonText: '确定',
     cancelButtonText: '取消',
@@ -449,7 +542,7 @@ const confirmDeleteCategory = (cat) => {
       if (cat.is_public) {
         // 公共题库分类的 ID 格式是 public_${id}，需要提取真实 ID
         const realId = String(cat.id).replace('public_', '')
-        await adminApi.deletePublicCategory(realId)
+        await adminApi.deleteNavPublicCategory(realId)
       } else {
         await adminApi.deleteNavCategory(cat.id)
       }
@@ -462,6 +555,70 @@ const confirmDeleteCategory = (cat) => {
   })
 }
 
+// 子分类操作（三级分类）
+const openSubCategoryModal = (parentCat, subCat = null) => {
+  const parentRealId = String(parentCat.id).replace('public_', '')
+  const currentSubject = subjects.value.find(s => s.id === selectedSubjectId.value)
+  
+  if (subCat) {
+    // 编辑模式
+    const realId = String(subCat.id).replace('public_', '')
+    editingSubCategory.value = {
+      id: realId,
+      name: subCat.name,
+      sort: subCat.sort || 0,
+      parentId: parentRealId,
+      parentName: parentCat.name,
+      subject: currentSubject?.subject_code || ''
+    }
+  } else {
+    // 新建模式
+    editingSubCategory.value = {
+      id: null,
+      name: '',
+      sort: 0,
+      parentId: parentRealId,
+      parentName: parentCat.name,
+      subject: currentSubject?.subject_code || ''
+    }
+  }
+  subCategoryDialogVisible.value = true
+}
+
+const saveSubCategory = async () => {
+  if (!editingSubCategory.value.name) {
+    ElMessage.warning('请输入名称')
+    return
+  }
+  try {
+    if (editingSubCategory.value.id) {
+      // 更新三级分类
+      await adminApi.updateNavPublicCategory(editingSubCategory.value.id, {
+        name: editingSubCategory.value.name,
+        sort: editingSubCategory.value.sort || 0,
+        subject: editingSubCategory.value.subject
+      })
+      ElMessage.success('更新成功')
+    } else {
+      // 创建三级分类
+      await adminApi.createNavPublicCategory({
+        name: editingSubCategory.value.name,
+        level: 3,
+        parentId: editingSubCategory.value.parentId,
+        subject: editingSubCategory.value.subject,
+        sort: editingSubCategory.value.sort || 0,
+        is_public: 1
+      })
+      ElMessage.success('创建成功')
+    }
+    subCategoryDialogVisible.value = false
+    loadCategories(selectedSubjectId.value)
+  } catch (error) {
+    console.error('保存子分类失败:', error)
+    ElMessage.error('保存失败: ' + (error.response?.data?.message || error.message))
+  }
+}
+
 onMounted(() => {
   loadSubjects()
 })
@@ -470,80 +627,245 @@ onMounted(() => {
 <style scoped>
 .nav-manage {
   height: 100%;
-}
-.nav-container {
-  height: calc(100vh - 100px);
-  background: #fff;
-}
-.subject-aside {
-  border-right: 1px solid #eee;
   display: flex;
   flex-direction: column;
 }
+
+.nav-layout {
+  flex: 1;
+  display: flex;
+  background: #fff;
+  border: 1px solid #e4e7ed;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+/* ========== 左侧科目 ========== */
+.subject-sidebar {
+  width: 280px;
+  border-right: 1px solid #e4e7ed;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #fafbfc;
+}
+
 .section-header {
-  padding: 15px 20px;
-  border-bottom: 1px solid #eee;
+  padding: 12px 16px;
+  border-bottom: 1px solid #e4e7ed;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background: #fafafa;
+  background: #f5f7fa;
+  flex-shrink: 0;
 }
+
 .section-header .title {
-  font-weight: bold;
-  font-size: 16px;
+  font-weight: 600;
+  font-size: 14px;
+  color: #303133;
 }
+
+.subject-list-scrollbar {
+  flex: 1;
+  overflow: hidden;
+}
+
 .list-item {
-  padding: 15px 20px;
-  border-bottom: 1px solid #f5f5f5;
+  padding: 10px 16px;
+  border-bottom: 1px solid #f0f0f0;
   cursor: pointer;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  transition: all 0.3s;
+  transition: background 0.15s;
 }
+
 .list-item:hover {
-  background-color: #f0f7ff;
+  background-color: #ecf5ff;
 }
+
 .list-item.active {
-  background-color: #e6f7ff;
-  border-right: 2px solid #1890ff;
+  background-color: #e1f0ff;
+  border-right: 3px solid #409eff;
 }
+
 .item-content {
   flex: 1;
+  min-width: 0;
 }
+
 .item-name {
   font-weight: 500;
-  color: #333;
+  color: #303133;
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
+
 .item-desc {
   font-size: 12px;
-  color: #999;
-  margin-top: 4px;
+  color: #909399;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
+
 .item-actions {
   display: flex;
-  gap: 5px;
+  gap: 2px;
+  flex-shrink: 0;
 }
+
+/* ========== 右侧分类 ========== */
 .category-main {
-  padding: 0;
+  flex: 1;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
-.mt-20 {
-  margin-top: 20px;
+
+.category-list-scrollbar {
+  flex: 1;
+  overflow: hidden;
 }
-.ml-5 {
-  margin-left: 5px;
+
+.empty-tip {
+  padding: 40px 0;
+  text-align: center;
+  color: #909399;
+  font-size: 14px;
 }
-.ml-10 {
-  margin-left: 10px;
+
+/* --- 分类行 --- */
+.cat-group {
+  border-bottom: 1px solid #f0f0f0;
 }
-.name-cell {
+
+.cat-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 16px;
+  min-height: 44px;
+  transition: background 0.15s;
+}
+
+.cat-row:hover {
+  background: #f5f7fa;
+}
+
+.cat-row-left {
   display: flex;
   align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
 }
-.text-gray {
-  color: #999;
+
+.cat-row-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* 二级分类行 */
+.cat-level-2 {
+  background: #fff;
+  border-left: 3px solid #409eff;
+}
+
+.cat-level-2.is-public {
+  border-left-color: #e6a23c;
+}
+
+.cat-level-2 .cat-name {
+  font-weight: 600;
+  font-size: 14px;
+  color: #303133;
+}
+
+/* 展开/收起图标 */
+.expand-icon {
+  cursor: pointer;
+  color: #909399;
+  font-size: 14px;
+  transition: color 0.15s;
+  flex-shrink: 0;
+}
+
+.expand-icon:hover {
+  color: #409eff;
+}
+
+.expand-placeholder {
+  width: 14px;
+  flex-shrink: 0;
+}
+
+/* 三级子分类容器 */
+.cat-children {
+  background: #f9fafb;
+  border-left: 3px solid transparent;
+}
+
+/* 三级分类行 */
+.cat-level-3 {
+  padding-left: 48px;
+  position: relative;
+}
+
+.cat-level-3 .cat-name {
+  font-weight: 400;
+  font-size: 13px;
+  color: #606266;
+}
+
+/* 树形连接线 */
+.tree-line {
+  position: relative;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+.tree-line::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 16px;
+  height: 1px;
+  background: #c0c4cc;
+}
+
+.tree-line::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: -22px;
+  width: 1px;
+  height: calc(50% + 22px);
+  background: #c0c4cc;
+}
+
+.cat-level-3:last-child .tree-line::after {
+  height: 50%;
+}
+
+/* 元数据文字 */
+.cat-meta {
   font-size: 12px;
+  color: #909399;
+  white-space: nowrap;
 }
+
+/* ========== 通用工具 ========== */
+.ml-5 { margin-left: 5px; }
+.ml-10 { margin-left: 10px; }
+.text-gray { color: #999; font-size: 12px; }
+.field-hint { font-size: 12px; color: #999; margin-top: 4px; }
 </style>

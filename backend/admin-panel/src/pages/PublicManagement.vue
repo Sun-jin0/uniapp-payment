@@ -3244,9 +3244,27 @@ const downloadExcelTemplate = () => {
 <style scoped>
 .public-management {
   padding: 20px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 .header {
   margin-bottom: 20px;
+  flex-shrink: 0;
+}
+.public-management :deep(.el-tabs) {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.public-management :deep(.el-tabs__content) {
+  flex: 1;
+  overflow: auto;
+}
+.public-management :deep(.el-tab-pane) {
+  height: 100%;
 }
 .filter-bar {
   display: flex;
@@ -3268,8 +3286,9 @@ const downloadExcelTemplate = () => {
 
 .manage-layout {
   display: flex;
-  height: calc(100vh - 250px);
+  flex: 1;
   border: 1px solid #eee;
+  overflow: hidden;
 }
 .manage-sidebar {
   width: 200px;

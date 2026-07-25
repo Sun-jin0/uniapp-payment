@@ -4,11 +4,12 @@
       <div class="logo">
         <h2>管理后台</h2>
       </div>
-      <el-menu
-        :default-active="activeMenu"
-        class="el-menu-vertical"
-        router
-      >
+      <el-scrollbar class="menu-scrollbar">
+        <el-menu
+          :default-active="activeMenu"
+          class="el-menu-vertical"
+          router
+        >
         <el-menu-item index="/dashboard">
           <el-icon><Odometer /></el-icon>
           <span>仪表盘</span>
@@ -78,6 +79,7 @@
           <el-menu-item v-if="isSuperAdmin" index="/system/config/advanced">系统高级配置</el-menu-item>
         </el-sub-menu>
       </el-menu>
+      </el-scrollbar>
     </el-aside>
     
     <el-container>
@@ -156,6 +158,7 @@ const logout = () => {
   justify-content: center;
   background-color: #002140;
   color: white;
+  flex-shrink: 0;
 }
 
 .logo h2 {
@@ -166,10 +169,26 @@ const logout = () => {
 .el-aside {
   background-color: #001529;
   color: white;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+}
+
+.menu-scrollbar {
+  flex: 1;
+  overflow: hidden;
 }
 
 .el-menu {
   border-right: none;
+}
+
+.layout-container > .el-container {
+  flex: 1;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
 .el-header {
@@ -179,6 +198,7 @@ const logout = () => {
   align-items: center;
   justify-content: space-between;
   padding: 0 20px;
+  flex-shrink: 0;
 }
 
 .header-right {
@@ -197,6 +217,9 @@ const logout = () => {
   background-color: #f0f2f5;
   padding: 20px;
   overflow-y: auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
 }
 
 .footer {
