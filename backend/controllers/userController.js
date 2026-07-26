@@ -564,7 +564,7 @@ const uploadAvatar = async (req, res) => {
       imageSize: fileSize,
       imageHash: imageHash,
       ossUrl: results.oss.url,
-      ossBucket: 'hi168-26998-7111ilq6',
+      ossBucket: 'ojdl1',
       ossObjectKey: results.oss.url ? results.oss.url.split('/').pop() : null,
       ossStatus: results.oss.success ? 1 : 0,
       imgbbUrl: results.imgbb.url,
