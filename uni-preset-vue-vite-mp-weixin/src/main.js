@@ -3,6 +3,7 @@ import {
 } from "vue";
 import App from "./App.vue";
 import api from "./api";
+import { initSecurityProtection } from "./utils/antiDebug.js";
 
 // 全局分享配置
 const globalShareMixin = {
@@ -59,6 +60,9 @@ const globalShareMixin = {
 
 export function createApp() {
 	const app = createSSRApp(App);
+	
+	// 初始化安全保护（反调试、域名绑定、防篡改）
+	initSecurityProtection();
 	
 	app.config.globalProperties.$api = api;
 	

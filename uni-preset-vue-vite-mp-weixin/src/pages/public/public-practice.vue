@@ -68,6 +68,8 @@
       easing-function="linear"
     >
       <swiper-item v-for="(question, qIndex) in questions" :key="qIndex">
+        <!-- 虚拟列表：只渲染当前题±3范围内的内容，其余显示占位 -->
+        <template v-if="Math.abs(qIndex - currentIndex) <= 3">
         <scroll-view 
           class="swiper-scroll" 
           scroll-y 
@@ -598,6 +600,13 @@
           <!-- 底部占位 -->
           <view style="height: 140rpx;"></view>
         </scroll-view>
+        </template>
+        <!-- 远处题目占位符，减少DOM渲染压力 -->
+        <template v-else>
+          <view class="placeholder-slide">
+            <text class="placeholder-text">第{{ qIndex + 1 }}题</text>
+          </view>
+        </template>
       </swiper-item>
     </swiper>
 
@@ -955,7 +964,7 @@ const questions = ref([]);
 const currentIndex = ref(0);
 const loading = ref(true);
 const page = ref(1);
-const pageSize = ref(50); // 增加每页数量，减少加载频率
+const pageSize = ref(10); // 每页10题（后端强制最大10，防爬）
 const totalQuestions = ref(0);
 const hasMore = ref(true);
 const isInitialLoading = ref(true);
@@ -1799,43 +1808,45 @@ const fetchQuestions = async (isFirstLoad = true) => {
       
       if (isFirstLoad) {
         if (mode.value === 'continue' && lastIndex > 0) {
-          // 继续练习模式：跳转到上次记录的索引
+          // 继续练习模式：直接请求目标页，避免逐页加载卡顿
+          const targetPage = Math.floor(lastIndex / pageSize.value) + 1;
           const targetIndex = lastIndex;
-          if (targetIndex < totalQuestions.value) {
-            // 如果目标题目尚未加载，继续加载直到加载到目标索引
-            while (targetIndex >= questions.value.length && hasMore.value) {
-              page.value++;
-              const moreRes = await publicApi.getPublicQuestions({
-                bookId: bookId.value,
-                mode: mode.value,
-                chapterId: chapterId.value,
-                type: questionType.value,
-                page: page.value,
-                pageSize: pageSize.value
+          if (targetPage > 1 && targetIndex < totalQuestions.value) {
+            // 直接请求目标页数据
+            const targetRes = await publicApi.getPublicQuestions({
+              bookId: bookId.value,
+              mode: mode.value,
+              chapterId: chapterId.value,
+              type: questionType.value,
+              page: targetPage,
+              pageSize: pageSize.value
+            });
+            if (targetRes.code === 0 && targetRes.data.list) {
+              const targetList = targetRes.data.list.map(processQuestion).filter(q => {
+                const cleanTitle = (q.title || '').replace(/<[^>]*>/g, '').trim();
+                return cleanTitle.length > 0;
               });
-              if (moreRes.code === 0 && moreRes.data.list) {
-                        const moreList = moreRes.data.list.map(processQuestion).filter(q => {
-                          const cleanTitle = (q.title || '').replace(/<[^>]*>/g, '').trim();
-                          return cleanTitle.length > 0;
-                        });
-                        questions.value = [...questions.value, ...moreList];
-                questionStates.value = [...questionStates.value, ...moreList.map(q => ({
-                  userAnswer: '',
-                  showAnswer: false,
-                  showCardAnswer: false,
-                  isCorrect: false,
-                  isFavorite: q.isFavorite === 1 || q.isFavorite === true,
-                  status: 'unanswered',
-                  isExplanationExpanded: false,
-                  isMnemonicExpanded: false,
-                  isNotesExpanded: false
-                }))];
-                hasMore.value = questions.value.length < totalQuestions.value;
-              } else {
-                break;
-              }
+              // 用目标页数据替换，并记录页码
+              questions.value = targetList;
+              questionStates.value = targetList.map(q => ({
+                userAnswer: '',
+                showAnswer: false,
+                showCardAnswer: false,
+                isCorrect: false,
+                isFavorite: q.isFavorite === 1 || q.isFavorite === true,
+                status: 'unanswered',
+                isExplanationExpanded: false,
+                isMnemonicExpanded: false,
+                isNotesExpanded: false
+              }));
+              page.value = targetPage;
+              hasMore.value = questions.value.length < totalQuestions.value;
+              // 跳转到目标题目（在当前页内的偏移）
+              const localIndex = targetIndex % pageSize.value;
+              navigateToQuestion(localIndex);
             }
-            // 通过统一导航函数跳转，检查会员权限
+          } else {
+            // 目标在第一页，直接跳转
             navigateToQuestion(targetIndex);
           }
         } else if (lastIndex > 0 && lastIndex < total && mode.value !== 'chapter' && mode.value !== 'category') {
@@ -4300,5 +4311,18 @@ const goBack = () => {
   .safe-area-bottom {
     height: env(safe-area-inset-bottom);
   }
+}
+
+/* 虚拟列表占位符 */
+.placeholder-slide {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #f5f5f5;
+}
+.placeholder-text {
+  font-size: 32rpx;
+  color: #ccc;
 }
 </style>

@@ -8,6 +8,13 @@ const publicController = require('../controllers/publicController');
 const panResourceController = require('../controllers/panResourceController');
 const excelImportController = require('../controllers/excelImportController');
 const { auth, adminAuth, optionalAuth } = require('../middleware/auth');
+const rateLimit = require('../middleware/rateLimit');
+const pageSizeLimit = require('../middleware/pageSizeLimit');
+
+// 题目接口限流：1秒内最多5次请求
+const questionRateLimit = rateLimit({ windowMs: 1000, maxRequests: 5 });
+// 题目接口 pageSize 限制：最大10
+const questionPageSizeLimit = pageSizeLimit(10);
 
 // Excel文件上传配置
 const excelUploadDir = path.join(__dirname, '../uploads/temp');
@@ -87,7 +94,7 @@ router.get('/exam-types', publicController.getExamTypes);
 // Public Question Bank routes
 router.get('/question-bank/categories', publicController.getCategories);
 router.get('/question-bank/books', publicController.getBooks);
-router.get('/question-bank/questions', optionalAuth, publicController.getQuestions);
+router.get('/question-bank/questions', questionPageSizeLimit, questionRateLimit, optionalAuth, publicController.getQuestions);
 router.post('/question-bank/submit-answer', auth, publicController.submitAnswer);
 router.post('/question-bank/toggle-favorite', auth, publicController.toggleFavorite);
 router.post('/question-bank/update-progress', auth, publicController.updatePracticeProgress);

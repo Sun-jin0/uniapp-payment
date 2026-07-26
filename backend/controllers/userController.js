@@ -118,11 +118,14 @@ const wechatLogin = async (req, res) => {
     }
     await User.updateById(user.id, { lastLoginDate: new Date() });
 
-    // 5. 生成 Token
-    const token = generateToken(user.id);
+    // 5. 生成 Token + rawToken（反爬加密用）
+    const { generateRawToken } = require('../utils/tokenEncrypt');
+    const rawToken = generateRawToken();
+    const token = generateToken(user.id, rawToken);
 
     res.json(successResponse({
       token,
+      rawToken,
       userId: user.id,
       username: user.username,
       avatar: user.avatar,
@@ -166,11 +169,14 @@ const login = async (req, res) => {
     
     await User.updateById(user.id, { lastLoginDate: new Date() });
     
-    const token = generateToken(user.id);
+    const { generateRawToken } = require('../utils/tokenEncrypt');
+    const rawToken = generateRawToken();
+    const token = generateToken(user.id, rawToken);
     console.log('Login successful for user:', user.username);
     
     res.json(successResponse({
       token,
+      rawToken,
       userId: user.id,
       username: user.username,
       avatar_frame_id: user.avatar_frame_id,
@@ -204,12 +210,15 @@ const register = async (req, res) => {
     
     // 邀请功能已删除
     
-    const token = generateToken(user.id);
+    const { generateRawToken } = require('../utils/tokenEncrypt');
+    const rawToken = generateRawToken();
+    const token = generateToken(user.id, rawToken);
     
     res.json(successResponse({
       userId: user.id,
       username: user.username,
       token,
+      rawToken,
     }));
   } catch (error) {
     res.status(500).json(errorResponse('服务器错误'));

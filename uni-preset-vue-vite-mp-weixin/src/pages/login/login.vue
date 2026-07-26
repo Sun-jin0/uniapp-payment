@@ -372,6 +372,10 @@ const handleLoginSuccess = (userData) => {
   uni.setStorageSync('userId', userData.userId);
   uni.setStorageSync('username', userData.username);
   uni.setStorageSync('role', userData.role);
+  // 保存 rawToken（反爬加密用，仅登录时获取一次）
+  if (userData.rawToken) {
+    uni.setStorageSync('rawToken', userData.rawToken);
+  }
   if (userData.avatar) {
     uni.setStorageSync('avatar', userData.avatar);
   }

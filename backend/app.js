@@ -10,10 +10,14 @@ const app = express();
 app.use(cors({
   origin: '*',
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization']
+  allowedHeaders: ['Content-Type', 'Authorization', 'x-encrypted-token']
 }));
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
+
+// 响应加密中间件（双层加密题库API数据）
+const encryptResponse = require('./middleware/encryptResponse');
+app.use(encryptResponse());
 app.use(morgan('dev', {
   skip: (req, res) => req.url.includes('/api/video/proxy')
 }));

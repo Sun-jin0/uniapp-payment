@@ -131,6 +131,7 @@ import { ref, reactive, onMounted, onUnmounted, getCurrentInstance } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import { checkTextContent } from '@/utils/contentSecurity.js';
 import { BASE_URL } from '@/api/request.js';
+import { getHmacKey } from '@/utils/keyObfuscation.js';
 
 const instance = getCurrentInstance();
 
@@ -141,8 +142,12 @@ const getFullAvatarUrl = (avatar) => {
   if (avatar.startsWith('http://') || avatar.startsWith('https://')) {
     return avatar;
   }
+  // 如果是相对路径且BASE_URL是代理地址，用生产域名拼接
+  if (BASE_URL.startsWith('/')) {
+    return 'https://yizhansa.cn/api' + (avatar.startsWith('/') ? avatar : '/' + avatar);
+  }
   // 否则拼接完整URL
-  return BASE_URL + avatar;
+  return BASE_URL + (avatar.startsWith('/') ? avatar : '/' + avatar);
 };
 
 // 主题状态
@@ -202,8 +207,40 @@ const chooseAvatar = () => {
     success: (res) => {
       // 上传头像
       uploadAvatar(res.tempFilePaths[0]);
+    },
+    fail: (err) => {
+      console.log('选择图片取消或失败:', err);
     }
   });
+};
+
+// 获取上传URL（兼容H5代理和小程序直连）
+const getUploadUrl = () => {
+  // #ifdef H5
+  return '/api/user/upload-avatar';
+  // #endif
+  // #ifndef H5
+  return `${BASE_URL}/user/upload-avatar`;
+  // #endif
+};
+
+// 生成 HMAC 加密 token（与 request.js 中一致）
+const generateEncryptedTokenForUpload = async (rawToken) => {
+  if (!rawToken) return '';
+  const timestamp = Date.now();
+  const message = `${rawToken}#${timestamp}`;
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(getHmacKey()),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const signature = await crypto.subtle.sign('HMAC', key, encoder.encode(message));
+  const sigHex = Array.from(new Uint8Array(signature)).map(b => b.toString(16).padStart(2, '0')).join('');
+  const combined = `${sigHex}#${rawToken}#${timestamp}`;
+  return btoa(combined);
 };
 
 // 上传头像
@@ -211,26 +248,40 @@ const uploadAvatar = async (tempFilePath) => {
   try {
     uni.showLoading({ title: '上传中...' });
 
-    // 获取 token
+    // 获取 token 和加密 token
     const token = uni.getStorageSync('token') || '';
+    const rawToken = uni.getStorageSync('rawToken') || '';
+    const encryptedToken = rawToken ? await generateEncryptedTokenForUpload(rawToken) : '';
+    const uploadUrl = getUploadUrl();
 
     console.log('上传头像开始:', tempFilePath);
-    console.log('上传URL:', `${BASE_URL}/user/upload-avatar`);
-    console.log('Token:', token ? '已设置' : '未设置');
+    console.log('上传URL:', uploadUrl);
 
     // 使用uni.uploadFile上传文件
     uni.uploadFile({
-      url: `${BASE_URL}/user/upload-avatar`, // 后端上传接口
+      url: uploadUrl,
       filePath: tempFilePath,
       name: 'avatar',
       header: {
-        'Authorization': token ? `Bearer ${token}` : ''
+        'Authorization': token ? `Bearer ${token}` : '',
+        'x-encrypted-token': encryptedToken || ''
       },
       success: (uploadRes) => {
         uni.hideLoading();
 
         console.log('上传响应状态码:', uploadRes.statusCode);
         console.log('上传响应数据:', uploadRes.data);
+
+        // 处理 401 未授权（token 过期或无效）
+        if (uploadRes.statusCode === 401) {
+          uni.removeStorageSync('token');
+          uni.removeStorageSync('rawToken');
+          uni.showToast({ title: '登录已过期，请重新登录', icon: 'none' });
+          setTimeout(() => {
+            uni.reLaunch({ url: '/pages/login/login' });
+          }, 1500);
+          return;
+        }
 
         try {
           const res = JSON.parse(uploadRes.data);

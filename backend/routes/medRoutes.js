@@ -3,12 +3,14 @@ const express = require('express');
 const router = express.Router();
 const medController = require('../controllers/medController');
 const { auth, adminAuth } = require('../middleware/auth');
+const pageSizeLimit = require('../middleware/pageSizeLimit');
+const questionPageSizeLimit = pageSizeLimit(10);
 
 // 公开接口
 router.get('/courses', medController.getCourses);
 router.get('/chapters', medController.getChapters);
 router.get('/years', medController.getYears);
-router.get('/questions', medController.getQuestions);
+router.get('/questions', questionPageSizeLimit, medController.getQuestions);
 
 // 需要登录的接口
 router.post('/submit-answer', auth, medController.submitAnswer);

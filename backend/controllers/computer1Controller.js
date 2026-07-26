@@ -3917,6 +3917,12 @@ const getBatchQuestionDetailsFull = async (req, res) => {
       return res.json(successResponse([]));
     }
 
+    // 限制单次最多查询20道题目，防止批量拉取
+    const MAX_BATCH_SIZE = 20;
+    if (questionIds.length > MAX_BATCH_SIZE) {
+      return res.status(400).json(errorResponse(`单次最多查询${MAX_BATCH_SIZE}道题目`));
+    }
+
     // 1. 获取主表信息
     const [questions] = await mysqlPool.query(`
       SELECT q.*, c.chapter_name, s.subject_name as major_name, p_info.paper_name as exam_paper_name
@@ -3994,6 +4000,11 @@ const getQuestionsBatch = async (req, res) => {
 
     if (ids.length === 0) {
       return res.json(successResponse([]));
+    }
+
+    // 限制单次最多查询20道题目
+    if (ids.length > 20) {
+      return res.status(400).json(errorResponse('单次最多查询20道题目'));
     }
 
     const [questions] = await mysqlPool.query(

@@ -148,6 +148,14 @@
               <text class="item-label">隐私政策</text>
               <view class="item-arrow"></view>
             </view>
+            <view class="menu-divider"></view>
+            <view class="menu-item-row" @click="clearCache">
+              <view class="icon-box cache-bg">
+                <view class="inner-icon cache"></view>
+              </view>
+              <text class="item-label">清除缓存</text>
+              <text class="cache-size">{{ cacheSizeText }}</text>
+            </view>
           </view>
 
           <!-- 赞赏弹窗 -->
@@ -248,9 +256,16 @@ const loadUserInfo = async () => {
         }
       };
       userLevel.value = res.data.level || calcLevel(res.data.totalQuestions || 0);
-      // 优先使用本地存储的头像（避免缓存问题）
-      const localAvatar = uni.getStorageSync('userAvatar');
-      userAvatar.value = localAvatar || res.data.avatar || '';
+      // 优先使用本地存储的头像（避免缓存问题），确保URL完整
+	      const localAvatar = uni.getStorageSync('userAvatar');
+	      const serverAvatar = res.data.avatar || '';
+	      const avatarSrc = localAvatar || serverAvatar;
+	      // 确保头像URL是完整的
+	      if (avatarSrc && !avatarSrc.startsWith('http')) {
+	        userAvatar.value = 'https://yizhansa.cn/api' + (avatarSrc.startsWith('/') ? avatarSrc : '/' + avatarSrc);
+	      } else {
+	        userAvatar.value = avatarSrc || '';
+	      }
       
       // 保存头像框ID
       avatarFrameId.value = res.data.avatar_frame_id || null;
@@ -466,6 +481,9 @@ onMounted(() => {
   // 加载页面数据
   loadPageData();
   
+  // 计算缓存大小
+  calcCacheSize();
+  
   // 从本地存储获取当前主题模式，默认白天模式
   const currentTheme = uni.getStorageSync('themeMode') || 'light';
   isDarkMode.value = currentTheme === 'dark';
@@ -539,6 +557,55 @@ const goToPrivacyPolicy = () => {
   });
 };
 
+// 清除缓存
+const cacheSizeText = ref('');
+
+const calcCacheSize = () => {
+  try {
+    const info = uni.getStorageInfoSync();
+    const sizeKB = info.currentSize || 0;
+    if (sizeKB < 1024) {
+      cacheSizeText.value = sizeKB + 'KB';
+    } else {
+      cacheSizeText.value = (sizeKB / 1024).toFixed(1) + 'MB';
+    }
+  } catch (e) {
+    cacheSizeText.value = '';
+  }
+};
+
+const clearCache = () => {
+  uni.showModal({
+    title: '清除缓存',
+    content: '将清除本地缓存数据（保留登录信息），确定继续吗？',
+    success: (res) => {
+      if (res.confirm) {
+        try {
+          // 保留关键数据
+          const token = uni.getStorageSync('token');
+          const userId = uni.getStorageSync('userId');
+          const userAvatar = uni.getStorageSync('userAvatar');
+          const rawToken = uni.getStorageSync('rawToken');
+          
+          // 清除所有缓存
+          uni.clearStorageSync();
+          
+          // 恢复关键数据
+          if (token) uni.setStorageSync('token', token);
+          if (userId) uni.setStorageSync('userId', userId);
+          if (userAvatar) uni.setStorageSync('userAvatar', userAvatar);
+          if (rawToken) uni.setStorageSync('rawToken', rawToken);
+          
+          calcCacheSize();
+          uni.showToast({ title: '缓存已清除', icon: 'success' });
+        } catch (e) {
+          uni.showToast({ title: '清除失败', icon: 'none' });
+        }
+      }
+    }
+  });
+};
+
 // 跳转到刺猬打印小程序
 const goToPrintMiniProgram = () => {
   uni.navigateToMiniProgram({
@@ -573,6 +640,7 @@ const logout = () => {
       if (res.confirm) {
         // 清除本地存储的登录信息
         uni.removeStorageSync('token');
+        uni.removeStorageSync('rawToken');
         uni.removeStorageSync('userInfo');
         
         // 跳转到登录页面
@@ -956,6 +1024,10 @@ const goToMembershipCenter = () => {
 
 .privacy-bg { background: #e0e7ff; }
 .privacy { background-color: #6366f1; mask-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z"/></svg>'); }
+
+.cache-bg { background: #fce7f3; }
+.cache { background-color: #ec4899; mask-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 4h-3.5l-1-1h-5l-1 1H5v2h14M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12z"/></svg>'); }
+.cache-size { font-size: 24rpx; color: #999; margin-left: auto; margin-right: 20rpx; }
 
 .print-bg { background: #fef3c7; }
 .print { background-color: #f59e0b; mask-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 8H5c-1.66 0-3 1.34-3 3v6h4v4h12v-4h4v-6c0-1.66-1.34-3-3-3zm-3 11H8v-5h8v5zm3-7c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm-1-9H6v4h12V3z"/></svg>'); }

@@ -274,7 +274,11 @@ exports.getBooks = async (req, res) => {
 
 exports.getQuestions = async (req, res) => {
   try {
-    const { bookId, page, pageSize = 20, chapterId, type, mode } = req.query;
+    const { bookId, page, chapterId, type, mode } = req.query;
+    // 强制限制 pageSize 最大为10，防止脚本篡改大量拉取数据
+    const MAX_PAGE_SIZE = 10;
+    const requestedPageSize = parseInt(req.query.pageSize) || MAX_PAGE_SIZE;
+    const pageSize = Math.min(requestedPageSize, MAX_PAGE_SIZE);
     const userId = req.userId; // optionalAuth 中间件，可能为 undefined
     const isLoggedIn = !!userId;
     
@@ -438,13 +442,16 @@ exports.getQuestions = async (req, res) => {
       };
     });
 
-    res.json(successResponse({
+    // 加密由 encryptResponse 中间件统一处理，控制器只需返回原始数据
+    const responseData = {
       list: questions,
       total,
       lastIndex,
       page: page ? parseInt(page) : 1,
-      pageSize: page ? parseInt(pageSize) : total
-    }));
+      pageSize
+    };
+
+    res.json(successResponse(responseData));
   } catch (error) {
     console.error('CRITICAL getQuestions Error:', error);
     res.status(500).json(errorResponse(`Backend Error: ${error.message}`));

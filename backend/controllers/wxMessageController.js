@@ -15,14 +15,22 @@ const Membership = require('../models/Membership');
  * 微信在配置消息推送URL时会发送GET请求进行验证
  * 
  * 验证逻辑: SHA1(sort([token, timestamp, nonce])) == signature
+ * 验证成功必须返回echostr原值（纯文本），不能返回JSON
  */
 const verifyUrl = (req, res) => {
   const { signature, timestamp, nonce, echostr } = req.query;
   const token = process.env.WX_MSG_TOKEN;
 
+  console.log('[wxMessage] 收到URL验证请求:', { signature, timestamp, nonce, echostr: echostr ? echostr.substring(0, 10) + '...' : 'missing' });
+
   if (!token) {
-    console.error('[wxMessage] WX_MSG_TOKEN 未配置');
+    console.error('[wxMessage] WX_MSG_TOKEN 未配置，请在.env中设置');
     return res.status(500).send('Token not configured');
+  }
+
+  if (!signature || !timestamp || !nonce || !echostr) {
+    console.error('[wxMessage] 缺少必要参数');
+    return res.status(400).send('Missing parameters');
   }
 
   // 按字典序排序并拼接
@@ -30,10 +38,18 @@ const verifyUrl = (req, res) => {
   const tmpStr = crypto.createHash('sha1').update(tmpArr.join('')).digest('hex');
 
   if (tmpStr === signature) {
-    console.log('[wxMessage] URL验证成功');
+    console.log('[wxMessage] ✅ URL验证成功');
+    // 必须返回echostr原值（纯文本），不能返回JSON
+    // 设置正确的Content-Type确保微信能正确接收
+    res.set('Content-Type', 'text/plain');
     res.send(echostr);
   } else {
-    console.error('[wxMessage] URL验证失败', { signature, computed: tmpStr });
+    console.error('[wxMessage] ❌ URL验证失败', { 
+      received_signature: signature, 
+      computed_signature: tmpStr,
+      token_used: token.substring(0, 3) + '***',
+      sorted_params: tmpArr.join('')
+    });
     res.status(403).send('Invalid signature');
   }
 };

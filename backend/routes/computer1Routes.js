@@ -2,13 +2,15 @@ const express = require('express');
 const router = express.Router();
 const computer1Controller = require('../controllers/computer1Controller');
 const { auth, adminAuth } = require('../middleware/auth');
+const pageSizeLimit = require('../middleware/pageSizeLimit');
+const questionPageSizeLimit = pageSizeLimit(10);
 
 // 基础数据
 router.get('/computer1/subjects', computer1Controller.getSubjects);
 router.get('/computer1/chapters', auth, computer1Controller.getChapters);
 router.get('/computer1/chapters/:chapterId', auth, computer1Controller.getChapterById);
 router.get('/computer1/tags', auth, computer1Controller.getKnowledgeTags);
-router.get('/computer1/questions', computer1Controller.getQuestions);
+router.get('/computer1/questions', questionPageSizeLimit, computer1Controller.getQuestions);
 router.get('/computer1/questions/batch-details', computer1Controller.getBatchQuestionDetails);
 router.post('/computer1/questions/batch-details', computer1Controller.getBatchQuestionDetailsFull);
 router.post('/computer1/questions/batch', computer1Controller.getQuestionsBatch);
