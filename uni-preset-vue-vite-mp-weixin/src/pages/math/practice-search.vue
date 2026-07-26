@@ -29,7 +29,7 @@
         <div v-if="questionData.second_request && questionData.second_request.length > 0">
           <div v-for="(item, index) in sortedSecondRequest" :key="index" class="content-container">
             <div v-if="item.BusType || item.Title" class="detail-header">
-              <span v-if="['答案', '解析', '证明'].includes(item.BusType)" class="tag-label" :class="`tag-label-${item.BusType.toLowerCase()}`">
+              <span v-if="['答案', '解析', '证明'].includes(item.BusType)" class="tag-label tag-label-answer">
                 {{ item.BusType }}
               </span>
               <span v-else-if="['步骤'].includes(item.BusType)" class="tag-label tag-label-steps">
@@ -42,7 +42,7 @@
                 {{ item.BusType }}
               </span>
               <span v-if="item.Title" class="detail-title" v-html="transformContextString(item.Title)"></span>
-              <hr style="border:0; border-top:1px solid var(--light-border-color); margin:8px 0;">
+              <hr style="border:0; border-top:1px solid #e0e6ed; margin:8px 0;">
             </div>
             <div class="details-section-content" v-if="item.Context" v-html="transformContextString(item.Context)"></div>
           </div>

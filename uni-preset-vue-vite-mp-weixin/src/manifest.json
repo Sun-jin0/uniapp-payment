@@ -92,7 +92,7 @@
         },
         "__usePrivacyCheck__" : true,
         "permission" : {},
-        "requiredPrivateInfos" : ["chooseImage"],
+        "requiredPrivateInfos" : [],
         "requiredBackgroundModes" : [],
         "networkTimeout" : {
             "request" : 60000,

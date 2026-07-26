@@ -15,7 +15,7 @@ const checkin = async (req, res) => {
     });
     
     if (existingRecord) {
-      return res.status(400).json(errorResponse('今日已签到'));
+      return res.json({ code: 1, message: '今日已签到', data: { consecutiveDays: existingRecord.consecutiveDays || 1 } });
     }
     
     const yesterday = new Date(today);

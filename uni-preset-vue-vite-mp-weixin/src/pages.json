@@ -170,13 +170,21 @@
 			}
 		},
 		{
-			"path": "pages/privacy/mini-program-privacy",
-			"style": {
-				"navigationBarTitleText": "隐私保护指引",
-				"navigationBarBackgroundColor": "#fff",
-				"navigationBarTextStyle": "black"
+				"path": "pages/privacy/mini-program-privacy",
+				"style": {
+					"navigationBarTitleText": "隐私保护指引",
+					"navigationBarBackgroundColor": "#fff",
+					"navigationBarTextStyle": "black"
+				}
+			},
+			{
+				"path": "pages/feedback/feedback",
+				"style": {
+					"navigationBarTitleText": "意见反馈",
+					"navigationBarBackgroundColor": "#fff",
+					"navigationBarTextStyle": "black"
+				}
 			}
-		}
 	],
 	"subPackages": [
 		{
@@ -305,12 +313,19 @@
 					}
 				},
 				{
-					"path": "computer-exam-ranking",
-					"style": {
-						"navigationBarTitleText": "考试排名",
-						"navigationStyle": "custom"
+						"path": "computer-exam-ranking",
+						"style": {
+							"navigationBarTitleText": "考试排名",
+							"navigationStyle": "custom"
+						}
+					},
+					{
+						"path": "computer-paper-detail",
+						"style": {
+							"navigationBarTitleText": "试卷详情",
+							"navigationStyle": "custom"
+						}
 					}
-				}
 			]
 		},
 		{
@@ -392,11 +407,18 @@
 					}
 				},
 				{
-					"path": "math-webview",
-					"style": {
-						"navigationBarTitleText": "数学刷题网页版"
+						"path": "math-webview",
+						"style": {
+							"navigationBarTitleText": "数学刷题网页版"
+						}
+					},
+					{
+						"path": "math-practice-search",
+						"style": {
+							"navigationBarTitleText": "题目练习搜索",
+							"navigationStyle": "custom"
+						}
 					}
-				}
 			]
 		},
 		{

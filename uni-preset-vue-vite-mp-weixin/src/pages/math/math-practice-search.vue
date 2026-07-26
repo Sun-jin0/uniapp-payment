@@ -60,7 +60,10 @@
                 <div v-if="qData.second_request && qData.second_request.length > 0">
                   <div v-for="(item, idx) in sortDetails(qData.second_request)" :key="idx" class="detail-item">
                     <div class="detail-header">
-                      <span class="tag-label" :class="`tag-label-${(item.BusType || '').toLowerCase()}`">{{ item.BusType }}</span>
+                      <span v-if="['答案', '解析', '证明'].includes(item.BusType)" class="tag-label tag-label-answer">{{ item.BusType }}</span>
+                      <span v-else-if="['步骤'].includes(item.BusType)" class="tag-label tag-label-steps">{{ item.BusType }}</span>
+                      <span v-else-if="['分析', '思路分析', '注释'].includes(item.BusType)" class="tag-label tag-label-analysis">{{ item.BusType }}</span>
+                      <span v-else class="tag-label bus-type-label">{{ item.BusType }}</span>
                       <span v-if="item.Title" v-html="transformContextString(item.Title)"></span>
                     </div>
                     <div class="details-section-content" v-html="transformContextString(item.Context)"></div>
@@ -88,7 +91,7 @@
         <div v-if="currentQuestion.second_request && currentQuestion.second_request.length > 0">
           <div v-for="(item, index) in sortedSecondRequest" :key="index" class="content-container">
             <div v-if="item.BusType || item.Title" class="detail-header">
-              <span v-if="['答案', '解析', '证明'].includes(item.BusType)" class="tag-label" :class="`tag-label-${item.BusType.toLowerCase()}`">
+              <span v-if="['答案', '解析', '证明'].includes(item.BusType)" class="tag-label tag-label-answer">
                 {{ item.BusType }}
               </span>
               <span v-else-if="['步骤'].includes(item.BusType)" class="tag-label tag-label-steps">
@@ -101,7 +104,7 @@
                 {{ item.BusType }}
               </span>
               <span v-if="item.Title" class="detail-title" v-html="transformContextString(item.Title)"></span>
-              <hr style="border:0; border-top:1px solid var(--light-border-color); margin:8px 0;">
+              <hr style="border:0; border-top:1px solid #e0e6ed; margin:8px 0;">
             </div>
             <div class="details-section-content" v-if="item.Context" v-html="transformContextString(item.Context)"></div>
           </div>
@@ -490,24 +493,8 @@ onMounted(() => {
 });
 </script>
 
-<style>
-:root {
-  --primary-color: #5DADE2;
-  --primary-darker: #3498DB;
-  --secondary-color: #48C9B0;
-  --text-color: #34495E;
-  --light-text-color: #5D6D7E;
-  --bg-color: #f8f9fa;
-  --container-bg: #ffffff;
-  --border-color: #e0e6ed;
-  --light-border-color: #f1f3f5;
-  --shadow-color: rgba(0, 0, 0, 0.08);
-  --error-color: #e74c3c;
-  --info-color: #3498db;
-  --tag-bg: #009688;
-  --tag-text: #ffffff;
-  --primary-color-rgb: 93, 173, 226;
-}
+<style scoped>
+/* WXSS 不支持 :root 和 var()，改用直接值；中文属性选择器会导致编译错误 */
 
 .app-container {
   width: 100%;
@@ -517,11 +504,11 @@ onMounted(() => {
   flex-direction: column;
   flex-grow: 1;
   min-height: 100vh;
-  background-color: var(--bg-color);
+  background-color: #f8f9fa;
 }
 
 .practice-header {
-  background-color: var(--primary-darker);
+  background-color: #3498DB;
   color: white;
   padding: 15px 20px;
   text-align: center;
@@ -531,17 +518,17 @@ onMounted(() => {
 }
 
 .search-section {
-  background-color: var(--container-bg);
+  background-color: #ffffff;
   padding: 20px;
   margin: 20px;
   border-radius: 8px;
-  box-shadow: 0 4px 12px var(--shadow-color);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
 }
 
 .search-section h2 {
   margin: 0;
   font-size: 1.3em;
-  color: var(--primary-darker);
+  color: #3498DB;
 }
 
 .search-header-row {
@@ -566,16 +553,16 @@ onMounted(() => {
   align-items: center;
   margin-top: 15px;
   padding-top: 15px;
-  border-top: 1px dashed var(--border-color);
+  border-top: 1px dashed #e0e6ed;
 }
 
 .selection-info {
   font-size: 0.9em;
-  color: var(--light-text-color);
+  color: #5D6D7E;
 }
 
 .batch-add-btn {
-  background: var(--secondary-color);
+  background: #48C9B0;
   color: white;
   border: none;
   padding: 6px 16px;
@@ -634,7 +621,7 @@ onMounted(() => {
 .toggle-details-btn {
   background: none;
   border: none;
-  color: var(--primary-color);
+  color: #5DADE2;
   font-size: 0.9em;
   cursor: pointer;
   padding: 5px;
@@ -643,7 +630,7 @@ onMounted(() => {
 .list-item-details {
   margin-top: 15px;
   padding-top: 15px;
-  border-top: 1px solid var(--light-border-color);
+  border-top: 1px solid #f1f3f5;
 }
 
 .detail-item {
@@ -658,20 +645,20 @@ onMounted(() => {
 .search-input-group input[type=text] {
   flex-grow: 1;
   padding: 10px 12px;
-  border: 1px solid var(--border-color);
+  border: 1px solid #e0e6ed;
   border-radius: 4px 0 0 4px;
   font-size: 1em;
   outline: 0;
 }
 
 .search-input-group input[type=text]:focus {
-  border-color: var(--primary-color);
-  box-shadow: 0 0 0 2px rgba(var(--primary-color-rgb),.2);
+  border-color: #5DADE2;
+  box-shadow: 0 0 0 2px rgba(93, 173, 226, .2);
 }
 
 .search-input-group button {
   padding: 10px 15px;
-  background-color: var(--primary-color);
+  background-color: #5DADE2;
   color: white;
   border: none;
   border-radius: 0 4px 4px 0;
@@ -681,11 +668,11 @@ onMounted(() => {
 }
 
 .search-input-group button:hover {
-  background-color: var(--primary-darker);
+  background-color: #3498DB;
 }
 
 .search-error-message {
-  color: var(--error-color);
+  color: #e74c3c;
   font-size: 0.9em;
   min-height: 1.2em;
   text-align: left;
@@ -703,29 +690,29 @@ onMounted(() => {
   text-align: center;
   font-size: 1.05em;
   padding: 30px 20px;
-  color: var(--light-text-color);
-  background-color: var(--container-bg);
+  color: #5D6D7E;
+  background-color: #ffffff;
   border-radius: 8px;
   margin-top: 15px;
-  border: 1px solid var(--border-color);
+  border: 1px solid #e0e6ed;
 }
 
 .message.error-message {
-  color: var(--error-color);
+  color: #e74c3c;
   font-weight: 600;
   background-color: #fdecea;
-  border: 1px solid var(--error-color);
+  border: 1px solid #e74c3c;
 }
 
 .message.info-message {
   background-color: #e6f7ff;
-  border: 1px solid var(--info-color);
-  color: var(--info-color);
+  border: 1px solid #3498db;
+  color: #3498db;
 }
 
 .loading-spinner {
   border: 3px solid #f0f0f0;
-  border-top: 3px solid var(--primary-color);
+  border-top: 3px solid #5DADE2;
   border-radius: 50%;
   width: 20px;
   height: 20px;
@@ -740,10 +727,10 @@ onMounted(() => {
 }
 
 .content-container {
-  border: 1px solid var(--border-color);
+  border: 1px solid #e0e6ed;
   padding: 18px;
   margin-bottom: 20px;
-  background-color: var(--container-bg);
+  background-color: #ffffff;
   border-radius: 8px;
   box-shadow: 0 2px 5px rgba(0,0,0,0.03);
   overflow-x: auto;
@@ -752,12 +739,11 @@ onMounted(() => {
 .question-identifier {
   font-family: 'SimSun', 'Times New Roman', Times, serif;
   font-size: 0.95em;
-  color: var(--light-text-color);
+  color: #5D6D7E;
   margin-bottom: 15px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--light-border-color);
-  background-color: #fdfdfd;
   padding: 10px 15px;
+  border-bottom: 1px solid #f1f3f5;
+  background-color: #fdfdfd;
   border-radius: 6px;
   word-break: break-all;
 }
@@ -767,9 +753,9 @@ onMounted(() => {
   height: auto;
   display: block;
   margin: 15px auto;
-  border: 1px solid var(--border-color);
+  border: 1px solid #e0e6ed;
   padding: 4px;
-  background-color: var(--container-bg);
+  background-color: #ffffff;
   border-radius: 6px;
   box-shadow: 0 3px 10px rgba(0,0,0,0.07);
 }
@@ -815,21 +801,20 @@ onMounted(() => {
   color: #FF5405;
 }
 
-.tag-label-analysis,
-[class*="tag-label-思路"] {
+.tag-label-analysis {
   color: #546E7A;
 }
 
-[class*="tag-label-注释"] {
+.tag-label-notes {
   color: #546E7A;
   font-style: italic;
 }
 
-[class*="tag-label-答案"],
-[class*="tag-label-解析"],
-[class*="tag-label-证明"] {
-  color: var(--tag-text);
-  background-color: var(--tag-bg);
+.tag-label-answer,
+.tag-label-explanation,
+.tag-label-proof {
+  color: #ffffff;
+  background-color: #009688;
   padding: 1px 6px;
   margin-right: 6px;
   border-radius: 4px;
@@ -838,7 +823,7 @@ onMounted(() => {
 
 .bus-type-label {
   font-weight: bold;
-  color: var(--secondary-color);
+  color: #48C9B0;
   margin-right: 8px;
   font-size: 1em;
   text-transform: uppercase;
@@ -848,7 +833,7 @@ onMounted(() => {
 
 .detail-title {
   font-weight: bold;
-  color: var(--text-color);
+  color: #34495E;
   font-size: 1.05em;
   margin-bottom: 8px;
   display: block;
@@ -857,17 +842,17 @@ onMounted(() => {
 }
 
 .knowledge-point-group-container {
-  border: 1px solid var(--border-color);
+  border: 1px solid #e0e6ed;
   padding: 0;
   margin-bottom: 20px;
-  background-color: var(--container-bg);
+  background-color: #ffffff;
   border-radius: 8px;
   box-shadow: 0 2px 5px rgba(0,0,0,.03);
 }
 
 .knowledge-point-group-header {
   font-weight: bold;
-  color: var(--tag-text);
+  color: #ffffff;
   background-color: #e67e22;
   padding: 10px 18px;
   font-size: 1.05em;
@@ -877,7 +862,7 @@ onMounted(() => {
 
 .knowledge-point-item {
   padding: 15px 18px;
-  border-bottom: 1px solid var(--light-border-color);
+  border-bottom: 1px solid #f1f3f5;
 }
 
 .knowledge-point-item:last-child {
@@ -896,7 +881,7 @@ onMounted(() => {
 
 .knowledge-point-item .kp-content {
   font-style: normal;
-  color: var(--text-color);
+  color: #34495E;
   font-size: 1em;
   margin-top: 8px;
   overflow-x: auto;
@@ -905,11 +890,11 @@ onMounted(() => {
 
 .knowledge-point-item .kp-notes {
   font-style: italic;
-  color: var(--light-text-color);
+  color: #5D6D7E;
   font-size: 0.9em;
   margin-top: 8px;
   padding-left: 10px;
-  border-left: 2px solid var(--secondary-color);
+  border-left: 2px solid #48C9B0;
   overflow-x: auto;
   padding-bottom: 3px;
 }
@@ -917,11 +902,11 @@ onMounted(() => {
 .section-header {
   font-size: 1.2em;
   font-weight: 700;
-  color: var(--primary-darker);
+  color: #3498DB;
   margin-top: 25px;
   margin-bottom: 12px;
   padding-bottom: 10px;
-  border-bottom: 2px solid var(--primary-color);
+  border-bottom: 2px solid #5DADE2;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -965,7 +950,6 @@ onMounted(() => {
   margin-bottom: 1px;
 }
 
-/* 纠错按钮及弹窗样式 */
 .correction-btn {
   background: none;
   border: 1px solid #ff3b30;
@@ -990,7 +974,6 @@ onMounted(() => {
   width: 100%;
   height: 100%;
   background: rgba(0, 0, 0, 0.4);
-  backdrop-filter: blur(4px);
   z-index: 2000;
   opacity: 0;
   visibility: hidden;
