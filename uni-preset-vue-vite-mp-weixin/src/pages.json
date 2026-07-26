@@ -260,11 +260,18 @@
 					}
 				},
 				{
-					"path": "computer-wrong-book",
-					"style": {
-						"navigationBarTitleText": "错题本"
-					}
-				},
+						"path": "computer-wrong-book",
+						"style": {
+							"navigationBarTitleText": "错题本"
+						}
+					},
+					{
+						"path": "computer-question-list",
+						"style": {
+							"navigationBarTitleText": "题目列表",
+							"navigationStyle": "custom"
+						}
+					},
 				{
 					"path": "computer-online-exam",
 					"style": {

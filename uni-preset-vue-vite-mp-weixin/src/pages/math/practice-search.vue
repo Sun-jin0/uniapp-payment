@@ -304,49 +304,11 @@ const hasKnowledgePoints = computed(() => {
 });
 </script>
 
-<style>
-:root {
-  --primary-color: #5DADE2;
-  --primary-darker: #3498DB;
-  --secondary-color: #48C9B0;
-  --text-color: #34495E;
-  --light-text-color: #5D6D7E;
-  --bg-color: #f8f9fa;
-  --container-bg: #ffffff;
-  --border-color: #e0e6ed;
-  --light-border-color: #f1f3f5;
-  --shadow-color: rgba(0, 0, 0, 0.08);
-  --error-color: #e74c3c;
-  --info-color: #3498db;
-  --tag-bg: #009688;
-  --tag-text: #ffffff;
-  --primary-color-rgb: 93, 173, 226;
-}
-
-body {
-  font-family: 'Nunito', 'SimSun', 'Times New Roman', Times, serif, sans-serif;
-  margin: 0;
-  padding: 0;
-  background-color: var(--bg-color);
-  color: var(--text-color);
-  line-height: 1.7;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-height: 100vh;
-}
-
-.app-container {
-  width: 100%;
-  max-width: 850px;
-  margin: 0 auto;
-  display: flex;
-  flex-direction: column;
-  flex-grow: 1;
-}
+<style scoped>
+/* WXSS 不支持 :root 和 var()，改用直接值 */
 
 .practice-header {
-  background-color: var(--primary-darker);
+  background-color: #3498DB;
   color: white;
   padding: 15px 20px;
   text-align: center;
@@ -356,18 +318,18 @@ body {
 }
 
 .search-section {
-  background-color: var(--container-bg);
+  background-color: #ffffff;
   padding: 20px;
   margin: 20px;
   border-radius: 8px;
-  box-shadow: 0 4px 12px var(--shadow-color);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
 }
 
 .search-section h2 {
   margin-top: 0;
   margin-bottom: 15px;
   font-size: 1.3em;
-  color: var(--primary-darker);
+  color: #3498DB;
   text-align: center;
 }
 
@@ -379,20 +341,20 @@ body {
 .search-input-group input[type=text] {
   flex-grow: 1;
   padding: 10px 12px;
-  border: 1px solid var(--border-color);
+  border: 1px solid #e0e6ed;
   border-radius: 4px 0 0 4px;
   font-size: 1em;
   outline: 0;
 }
 
 .search-input-group input[type=text]:focus {
-  border-color: var(--primary-color);
-  box-shadow: 0 0 0 2px rgba(var(--primary-color-rgb),.2);
+  border-color: #5DADE2;
+  box-shadow: 0 0 0 2px rgba(93, 173, 226, .2);
 }
 
 .search-input-group button {
   padding: 10px 15px;
-  background-color: var(--primary-color);
+  background-color: #5DADE2;
   color: white;
   border: none;
   border-radius: 0 4px 4px 0;
@@ -402,11 +364,11 @@ body {
 }
 
 .search-input-group button:hover {
-  background-color: var(--primary-darker);
+  background-color: #3498DB;
 }
 
 .search-error-message {
-  color: var(--error-color);
+  color: #e74c3c;
   font-size: 0.9em;
   min-height: 1.2em;
   text-align: left;
@@ -424,29 +386,29 @@ body {
   text-align: center;
   font-size: 1.05em;
   padding: 30px 20px;
-  color: var(--light-text-color);
-  background-color: var(--container-bg);
+  color: #5D6D7E;
+  background-color: #ffffff;
   border-radius: 8px;
   margin-top: 15px;
-  border: 1px solid var(--border-color);
+  border: 1px solid #e0e6ed;
 }
 
 .message.error-message {
-  color: var(--error-color);
+  color: #e74c3c;
   font-weight: 600;
   background-color: #fdecea;
-  border: 1px solid var(--error-color);
+  border: 1px solid #e74c3c;
 }
 
 .message.info-message {
   background-color: #e6f7ff;
-  border: 1px solid var(--info-color);
-  color: var(--info-color);
+  border: 1px solid #3498db;
+  color: #3498db;
 }
 
 .loading-spinner {
   border: 3px solid #f0f0f0;
-  border-top: 3px solid var(--primary-color);
+  border-top: 3px solid #5DADE2;
   border-radius: 50%;
   width: 20px;
   height: 20px;
@@ -461,10 +423,10 @@ body {
 }
 
 .content-container {
-  border: 1px solid var(--border-color);
+  border: 1px solid #e0e6ed;
   padding: 18px;
   margin-bottom: 20px;
-  background-color: var(--container-bg);
+  background-color: #ffffff;
   border-radius: 8px;
   box-shadow: 0 2px 5px rgba(0,0,0,0.03);
   overflow-x: auto;
@@ -473,12 +435,11 @@ body {
 .question-identifier {
   font-family: 'SimSun', 'Times New Roman', Times, serif;
   font-size: 0.95em;
-  color: var(--light-text-color);
+  color: #5D6D7E;
   margin-bottom: 15px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--light-border-color);
-  background-color: #fdfdfd;
   padding: 10px 15px;
+  border-bottom: 1px solid #f1f3f5;
+  background-color: #fdfdfd;
   border-radius: 6px;
   word-break: break-all;
 }
@@ -488,9 +449,9 @@ body {
   height: auto;
   display: block;
   margin: 15px auto;
-  border: 1px solid var(--border-color);
+  border: 1px solid #e0e6ed;
   padding: 4px;
-  background-color: var(--container-bg);
+  background-color: #ffffff;
   border-radius: 6px;
   box-shadow: 0 3px 10px rgba(0,0,0,0.07);
 }
@@ -536,21 +497,20 @@ body {
   color: #FF5405;
 }
 
-.tag-label-analysis,
-[class*="tag-label-思路"] {
+.tag-label-analysis {
   color: #546E7A;
 }
 
-[class*="tag-label-注释"] {
+.tag-label-notes {
   color: #546E7A;
   font-style: italic;
 }
 
-[class*="tag-label-答案"],
-[class*="tag-label-解析"],
-[class*="tag-label-证明"] {
-  color: var(--tag-text);
-  background-color: var(--tag-bg);
+.tag-label-answer,
+.tag-label-explanation,
+.tag-label-proof {
+  color: #ffffff;
+  background-color: #009688;
   padding: 1px 6px;
   margin-right: 6px;
   border-radius: 4px;
@@ -559,7 +519,7 @@ body {
 
 .bus-type-label {
   font-weight: 700;
-  color: var(--secondary-color);
+  color: #48C9B0;
   margin-right: 8px;
   font-size: 1em;
   text-transform: uppercase;
@@ -569,7 +529,7 @@ body {
 
 .detail-title {
   font-weight: 700;
-  color: var(--text-color);
+  color: #34495E;
   font-size: 1.05em;
   margin-bottom: 8px;
   display: block;
@@ -578,17 +538,17 @@ body {
 }
 
 .knowledge-point-group-container {
-  border: 1px solid var(--border-color);
+  border: 1px solid #e0e6ed;
   padding: 0;
   margin-bottom: 20px;
-  background-color: var(--container-bg);
+  background-color: #ffffff;
   border-radius: 8px;
-  box-shadow: 0 2px 5px rgba(0,0,0,.03);
+  box-shadow: 0 2px 5px rgba(0,0,0,0.03);
 }
 
 .knowledge-point-group-header {
   font-weight: 700;
-  color: var(--tag-text);
+  color: #ffffff;
   background-color: #e67e22;
   padding: 10px 18px;
   font-size: 1.05em;
@@ -598,7 +558,7 @@ body {
 
 .knowledge-point-item {
   padding: 15px 18px;
-  border-bottom: 1px solid var(--light-border-color);
+  border-bottom: 1px solid #f1f3f5;
 }
 
 .knowledge-point-item:last-child {
@@ -617,7 +577,7 @@ body {
 
 .knowledge-point-item .kp-content {
   font-style: normal;
-  color: var(--text-color);
+  color: #34495E;
   font-size: 1em;
   margin-top: 8px;
   overflow-x: auto;
@@ -626,11 +586,11 @@ body {
 
 .knowledge-point-item .kp-notes {
   font-style: italic;
-  color: var(--light-text-color);
+  color: #5D6D7E;
   font-size: .9em;
   margin-top: 8px;
   padding-left: 10px;
-  border-left: 2px solid var(--secondary-color);
+  border-left: 2px solid #48C9B0;
   overflow-x: auto;
   padding-bottom: 3px;
 }
@@ -638,11 +598,11 @@ body {
 .section-header {
   font-size: 1.2em;
   font-weight: 700;
-  color: var(--primary-darker);
+  color: #3498DB;
   margin-top: 25px;
   margin-bottom: 12px;
   padding-bottom: 10px;
-  border-bottom: 2px solid var(--primary-color);
+  border-bottom: 2px solid #5DADE2;
   display: flex;
   justify-content: space-between;
   align-items: center;
