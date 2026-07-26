@@ -149,16 +149,17 @@ export function initSecurityProtection() {
     return;
   }
   
-  // 反调试检测
+  // 反调试检测（仅H5）
+  // #ifdef H5
   startDebugDetection();
-  
-  // 保护原型方法
   protectPrototypes();
-  
-  // console 检测（H5环境）
   setupConsoleDetection();
-  
   console.log('[Security] 安全保护已初始化');
+  // #endif
+  
+  // #ifndef H5
+  // 小程序环境：仅做基础检查
+  // #endif
 }
 
 /**

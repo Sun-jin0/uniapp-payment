@@ -3,23 +3,44 @@ const getBaseUrl = () => 'https://yizhansa.cn/api';
 export const BASE_URL = getBaseUrl();
 
 import { getHmacKey } from '@/utils/keyObfuscation.js';
+import CryptoJS from 'crypto-js';
 
-async function _genToken(rawToken, ts) {
+/**
+ * 跨平台 base64 编码
+ */
+function _btoa(str) {
+  if (typeof btoa === 'function') return btoa(str);
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  let output = '';
+  for (let i = 0; i < str.length; i += 3) {
+    const a = str.charCodeAt(i);
+    const b = str.charCodeAt(i + 1);
+    const c = str.charCodeAt(i + 2);
+    output += chars[(a >> 2)] + chars[((a & 3) << 4) | (b >> 4)];
+    output += isNaN(b) ? '=' : chars[((b & 15) << 2) | (c >> 6)];
+    output += isNaN(c) ? '=' : chars[c & 63];
+  }
+  return output;
+}
+
+/**
+ * 生成 HMAC-SHA256 签名 token（使用 crypto-js，跨平台兼容）
+ */
+function _genToken(rawToken, ts) {
   if (!rawToken) return '';
   if (!ts) ts = Date.now();
   const msg = `${rawToken}#${ts}`;
-  const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey('raw', enc.encode(getHmacKey()), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const sig = await crypto.subtle.sign('HMAC', key, enc.encode(msg));
-  const hex = Array.from(new Uint8Array(sig)).map(b => b.toString(16).padStart(2, '0')).join('');
-  return btoa(`${hex}#${rawToken}#${ts}`);
+  const hmac = CryptoJS.HmacSHA256(msg, getHmacKey());
+  const hex = hmac.toString(CryptoJS.enc.Hex);
+  return _btoa(`${hex}#${rawToken}#${ts}`);
 }
 
 import { decryptResponseData, doubleDecryptResponseData } from '@/utils/contentDecrypt.js';
 
 const request = async (options) => {
   const rawToken = uni.getStorageSync('rawToken') || '';
-  const encryptedToken = rawToken ? await _genToken(rawToken) : '';
+  // 同步生成加密 token（crypto-js 是同步的，无需 await）
+  const encryptedToken = _genToken(rawToken);
   
   return new Promise((resolve, reject) => {
     const token = uni.getStorageSync('token') || '';

@@ -132,6 +132,7 @@ import { onShow } from '@dcloudio/uni-app';
 import { checkTextContent } from '@/utils/contentSecurity.js';
 import { BASE_URL } from '@/api/request.js';
 import { getHmacKey } from '@/utils/keyObfuscation.js';
+import CryptoJS from 'crypto-js';
 
 const instance = getCurrentInstance();
 
@@ -224,23 +225,27 @@ const getUploadUrl = () => {
   // #endif
 };
 
-// 生成 HMAC 加密 token（与 request.js 中一致）
-const generateEncryptedTokenForUpload = async (rawToken) => {
+// 生成 HMAC 加密 token（使用 crypto-js，跨平台兼容，与 request.js 一致）
+const generateEncryptedTokenForUpload = (rawToken) => {
   if (!rawToken) return '';
   const timestamp = Date.now();
   const message = `${rawToken}#${timestamp}`;
-  const encoder = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    'raw',
-    encoder.encode(getHmacKey()),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign']
-  );
-  const signature = await crypto.subtle.sign('HMAC', key, encoder.encode(message));
-  const sigHex = Array.from(new Uint8Array(signature)).map(b => b.toString(16).padStart(2, '0')).join('');
+  const hmac = CryptoJS.HmacSHA256(message, getHmacKey());
+  const sigHex = hmac.toString(CryptoJS.enc.Hex);
   const combined = `${sigHex}#${rawToken}#${timestamp}`;
-  return btoa(combined);
+  // 跨平台 base64 编码
+  if (typeof btoa === 'function') return btoa(combined);
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  let output = '';
+  for (let i = 0; i < combined.length; i += 3) {
+    const a = combined.charCodeAt(i);
+    const b = combined.charCodeAt(i + 1);
+    const c = combined.charCodeAt(i + 2);
+    output += chars[(a >> 2)] + chars[((a & 3) << 4) | (b >> 4)];
+    output += isNaN(b) ? '=' : chars[((b & 15) << 2) | (c >> 6)];
+    output += isNaN(c) ? '=' : chars[c & 63];
+  }
+  return output;
 };
 
 // 上传头像
@@ -251,7 +256,7 @@ const uploadAvatar = async (tempFilePath) => {
     // 获取 token 和加密 token
     const token = uni.getStorageSync('token') || '';
     const rawToken = uni.getStorageSync('rawToken') || '';
-    const encryptedToken = rawToken ? await generateEncryptedTokenForUpload(rawToken) : '';
+    const encryptedToken = rawToken ? generateEncryptedTokenForUpload(rawToken) : '';
     const uploadUrl = getUploadUrl();
 
     console.log('上传头像开始:', tempFilePath);
