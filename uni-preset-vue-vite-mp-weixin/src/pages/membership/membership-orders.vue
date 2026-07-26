@@ -295,7 +295,9 @@ const payOrder = async (item) => {
     });
   } catch (e) {
     uni.hideLoading();
-    uni.showToast({ title: '支付失败，请稍后重试', icon: 'none' });
+    const errMsg = e?.message || e?.msg || '';
+    console.error('payOrder error:', e);
+    uni.showToast({ title: errMsg || '支付失败，请稍后重试', icon: 'none', duration: 3000 });
   }
   // #endif
 
