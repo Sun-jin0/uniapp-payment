@@ -2713,7 +2713,7 @@ onShareTimeline(() => {
                           </view>
                           <template v-else>
                             <template v-for="(item, i) in parseContentWithImages(segment.content)" :key="i">
-                              <mp-html v-if="item.type === 'html'" :content="item.content" markdown domain="https://s3.hi168.com" @imgtap="handleImageTap"></mp-html>
+                              <mp-html v-if="item.type === 'html'" :content="item.content" markdown domain="https://oss.yizhansa.cn" @imgtap="handleImageTap"></mp-html>
                               <image v-else-if="item.type === 'image'" :src="item.src" mode="widthFix" style="max-width: 100%; display: block;" @click="previewImage(item.src)"></image>
                             </template>
                           </template>
@@ -2721,7 +2721,7 @@ onShareTimeline(() => {
                       </template>
                       <template v-else>
                         <template v-for="(item, idx) in parseContentWithImages(sub.answer || sub.originalAnswer || sub.standard_answer || sub.correct_answer)" :key="idx">
-                          <mp-html v-if="item.type === 'html'" :content="item.content" markdown domain="https://s3.hi168.com" @imgtap="handleImageTap"></mp-html>
+                          <mp-html v-if="item.type === 'html'" :content="item.content" markdown domain="https://oss.yizhansa.cn" @imgtap="handleImageTap"></mp-html>
                           <image v-else-if="item.type === 'image'" :src="item.src" mode="widthFix" style="max-width: 100%; display: block;" @click="previewImage(item.src)"></image>
                         </template>
                       </template>
@@ -2746,7 +2746,7 @@ onShareTimeline(() => {
                           </view>
                           <template v-else>
                             <template v-for="(item, i) in parseContentWithImages(segment.content)" :key="i">
-                              <mp-html v-if="item.type === 'html'" :content="item.content" markdown domain="https://s3.hi168.com" @imgtap="handleImageTap"></mp-html>
+                              <mp-html v-if="item.type === 'html'" :content="item.content" markdown domain="https://oss.yizhansa.cn" @imgtap="handleImageTap"></mp-html>
                               <image v-else-if="item.type === 'image'" :src="item.src" mode="widthFix" style="max-width: 100%; display: block;" @click="previewImage(item.src)"></image>
                             </template>
                           </template>
@@ -2754,7 +2754,7 @@ onShareTimeline(() => {
                       </template>
                       <template v-else>
                         <template v-for="(item, idx) in parseContentWithImages(sub.analysis || sub.commentary || sub.method || sub.explanation || sub.solution)" :key="idx">
-                          <mp-html v-if="item.type === 'html'" :content="item.content" markdown domain="https://s3.hi168.com" @imgtap="handleImageTap"></mp-html>
+                          <mp-html v-if="item.type === 'html'" :content="item.content" markdown domain="https://oss.yizhansa.cn" @imgtap="handleImageTap"></mp-html>
                           <image v-else-if="item.type === 'image'" :src="item.src" mode="widthFix" style="max-width: 100%; display: block;" @click="previewImage(item.src)"></image>
                         </template>
                       </template>
@@ -2857,7 +2857,7 @@ onShareTimeline(() => {
               <!-- #endif -->
               <!-- #ifdef MP-WEIXIN -->
               <template v-for="(item, idx) in parseContentWithImages(currentQuestion.displayAnswer || currentQuestion.answer)" :key="idx">
-                <mp-html v-if="item.type === 'html'" :content="item.content" markdown domain="https://s3.hi168.com" @imgtap="handleImageTap"></mp-html>
+                <mp-html v-if="item.type === 'html'" :content="item.content" markdown domain="https://oss.yizhansa.cn" @imgtap="handleImageTap"></mp-html>
                 <image v-else-if="item.type === 'image'" :src="item.src" mode="widthFix" style="max-width: 100%; display: block;" @click="previewImage(item.src)"></image>
               </template>
               <!-- #endif -->
@@ -2878,7 +2878,7 @@ onShareTimeline(() => {
               <!-- #endif -->
               <!-- #ifdef MP-WEIXIN -->
               <template v-for="(item, idx) in parseContentWithImages(currentQuestion.answer)" :key="idx">
-                <mp-html v-if="item.type === 'html'" :content="item.content" markdown domain="https://s3.hi168.com" @imgtap="handleImageTap"></mp-html>
+                <mp-html v-if="item.type === 'html'" :content="item.content" markdown domain="https://oss.yizhansa.cn" @imgtap="handleImageTap"></mp-html>
                 <image v-else-if="item.type === 'image'" :src="item.src" mode="widthFix" style="max-width: 100%; display: block;" @click="previewImage(item.src)"></image>
               </template>
               <!-- #endif -->
@@ -2899,7 +2899,7 @@ onShareTimeline(() => {
               <!-- #endif -->
               <!-- #ifdef MP-WEIXIN -->
               <template v-for="(item, idx) in parseContentWithImages(currentQuestion.analysis)" :key="idx">
-                <mp-html v-if="item.type === 'html'" :content="item.content" markdown domain="https://s3.hi168.com" @imgtap="handleImageTap"></mp-html>
+                <mp-html v-if="item.type === 'html'" :content="item.content" markdown domain="https://oss.yizhansa.cn" @imgtap="handleImageTap"></mp-html>
                 <image v-else-if="item.type === 'image'" :src="item.src" mode="widthFix" style="max-width: 100%; display: block;" @click="previewImage(item.src)"></image>
               </template>
               <!-- #endif -->

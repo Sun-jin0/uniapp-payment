@@ -98,9 +98,9 @@
             "request" : 60000,
             "downloadFile" : 60000
         },
-        "requestDomain" : ["s3.hi168.com"],
-        "downloadFileDomain" : ["s3.hi168.com"],
-        "uploadFileDomain" : ["s3.hi168.com"]
+        "requestDomain" : ["https://8.130.86.245:8001", "https://yizhansa.cn"],
+        "downloadFileDomain" : ["https://oss.yizhansa.cn", "https://s3.hi168.com", "https://yizhansa.cn"],
+        "uploadFileDomain" : ["https://oss.yizhansa.cn", "https://s3.hi168.com", "https://yizhansa.cn"]
     },
     "mp-alipay" : {
         "usingComponents" : true

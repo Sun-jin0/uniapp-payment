@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <view class="container">
     <!-- 抽卡主区域 -->
     <view class="main-card-area">
@@ -138,7 +138,7 @@
 
     <!-- 抽卡动效 -->
     <view class="animation-overlay" v-if="showAnimation">
-      <image class="draw-animation" src="https://s3.hi168.com/hi168-26998-7111ilq6/uploads/1774972328440-pamhum.gif" mode="aspectFit"></image>
+      <image class="draw-animation" src="https://oss.yizhansa.cn/uploads/1774972328440-pamhum.gif" mode="aspectFit"></image>
     </view>
   </view>
 </template>
@@ -188,11 +188,11 @@ const getRarityText = (rarity) => {
 
 // 层级图标
 const tierIcons = {
-  legendary: 'https://s3.hi168.com/hi168-26998-7111ilq6/uploads/1775018236016-kj6htv.png',
-  epic: 'https://s3.hi168.com/hi168-26998-7111ilq6/uploads/1775018241859-vaxvfb.png',
-  rare: 'https://s3.hi168.com/hi168-26998-7111ilq6/uploads/1775018243601-dgvta9.png',
-  common: 'https://s3.hi168.com/hi168-26998-7111ilq6/uploads/1775018245255-flvsan.png',
-  consolation: 'https://s3.hi168.com/hi168-26998-7111ilq6/uploads/1775018245255-flvsan.png'
+  legendary: 'https://oss.yizhansa.cn/uploads/1775018236016-kj6htv.png',
+  epic: 'https://oss.yizhansa.cn/uploads/1775018241859-vaxvfb.png',
+  rare: 'https://oss.yizhansa.cn/uploads/1775018243601-dgvta9.png',
+  common: 'https://oss.yizhansa.cn/uploads/1775018245255-flvsan.png',
+  consolation: 'https://oss.yizhansa.cn/uploads/1775018245255-flvsan.png'
 };
 
 const getTierIcon = (tier) => {
@@ -438,7 +438,7 @@ onMounted(async () => {
 <style lang="scss" scoped>
 .container {
   min-height: 100vh;
-  background-image: url('https://s3.hi168.com/hi168-26998-7111ilq6/uploads/1775023040746-ex79fg.png');
+  background-image: url('https://oss.yizhansa.cn/uploads/1775023040746-ex79fg.png');
   background-size: 100% auto;
   background-position: top center;
   background-repeat: no-repeat;

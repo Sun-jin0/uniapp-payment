@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <view class="container" :class="{ 'dark-mode': isDarkMode }">
     <view class="scroll-content">
       <!-- 未登录状态 -->
@@ -163,7 +163,7 @@
             <view class="modal-box reward-box" @tap.stop>
               <text class="modal-title">赞赏支持</text>
               <text class="modal-subtitle">感谢你的支持，我们会继续努力！</text>
-              <image class="reward-qrcode" src="https://s3.hi168.com/hi168-26998-7111ilq6/uploads/1776400965165-u9b90x.jpg" mode="aspectFit" show-menu-by-longpress></image>
+              <image class="reward-qrcode" src="https://oss.yizhansa.cn/uploads/1776400965165-u9b90x.jpg" mode="aspectFit" show-menu-by-longpress></image>
               <text class="reward-tip">长按识别二维码赞赏</text>
               <button class="close-btn" @tap="closeRewardModal">关闭</button>
             </view>

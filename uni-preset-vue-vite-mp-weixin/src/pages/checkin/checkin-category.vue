@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <view class="checkin-category">
     <!-- 顶部背景 -->
     <view class="header-bg">
@@ -638,7 +638,7 @@ const myRecords = ref([]);
 const showShareCardModal = ref(false);
 const shareCardRef = ref(null);
 const generatedShareImage = ref(''); // 存储生成的分享图片
-const SHARE_CARD_BG = 'https://s3.hi168.com/hi168-26998-7111ilq6/uploads/1776494672794-73xpv5.jpg';
+const SHARE_CARD_BG = 'https://oss.yizhansa.cn/uploads/1776494672794-73xpv5.jpg';
 
 // 分享配置
 const shareConfig = computed(() => {
@@ -1897,7 +1897,7 @@ export default {
 /* 顶部背景 - 与导航栏保持同色系 */
 .header-bg {
   position: relative;
-  background: url('https://s3.hi168.com/hi168-26998-7111ilq6/uploads/1776430628218-1zjz9l.png') center/cover no-repeat;
+  background: url('https://oss.yizhansa.cn/uploads/1776430628218-1zjz9l.png') center/cover no-repeat;
   padding: 30rpx 40rpx 30rpx;
 }
 
