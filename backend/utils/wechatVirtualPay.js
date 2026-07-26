@@ -140,9 +140,92 @@ async function isConfigured() {
   return !!(config.offerId && config.appKey);
 }
 
+/**
+ * 获取微信 access_token
+ * @returns {Promise<string>}
+ */
+async function getAccessToken() {
+  const pool = require('../config/mysql');
+  const [rows] = await pool.query(
+    "SELECT config_value FROM app_configs WHERE config_key IN ('wx_app_id', 'wx_app_secret')"
+  );
+  const configs = {};
+  rows.forEach(row => { configs[row.config_key] = row.config_value; });
+
+  const appId = configs.wx_app_id || process.env.WX_APP_ID;
+  const appSecret = configs.wx_app_secret || process.env.WX_APP_SECRET;
+
+  if (!appId || !appSecret) {
+    throw new Error('微信 AppID 或 AppSecret 未配置');
+  }
+
+  const axios = require('axios');
+  const res = await axios.get(
+    `https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential&appid=${appId}&secret=${appSecret}`
+  );
+
+  if (res.data.errcode) {
+    throw new Error(`获取access_token失败: ${res.data.errmsg}`);
+  }
+
+  return res.data.access_token;
+}
+
+/**
+ * 批量上传道具到微信虚拟支付平台
+ * 一次只能上传一个道具，多个道具需分次请求
+ * 
+ * @param {Object} item - 道具信息
+ * @param {string} item.id - 道具ID（对应 product_id）
+ * @param {string} item.name - 道具名称
+ * @param {number} item.price - 道具单价（分）
+ * @param {string} item.remark - 道具备注
+ * @param {string} [item.itemUrl] - 道具图片URL
+ * @param {number} [env] - 环境 0=正式 1=沙箱
+ * @returns {Promise<Object>}
+ */
+async function uploadGoodsItem(item, env) {
+  const config = await getConfigFromDB();
+  const accessToken = await getAccessToken();
+  const useEnv = env !== undefined ? env : config.env;
+
+  // 生成 pay_sig 签名
+  const signDataObj = {
+    upload_item: [{
+      id: item.id,
+      name: item.name,
+      price: item.price,
+      remark: item.remark,
+      item_url: item.itemUrl || ''
+    }],
+    env: useEnv
+  };
+
+  // pay_sig: HMAC-SHA256(appKey, 按key升序拼接)
+  const sortedKeys = Object.keys(signDataObj).sort();
+  const concatStr = sortedKeys.map(k => `${k}=${typeof signDataObj[k] === 'object' ? JSON.stringify(signDataObj[k]) : signDataObj[k]}`).join('&');
+  const hmac = crypto.createHmac('sha256', config.appKey);
+  hmac.update(concatStr);
+  const paySig = hmac.digest('hex');
+
+  const axios = require('axios');
+  const res = await axios.post(
+    `https://api.weixin.qq.com/xpay/start_upload_goods?access_token=${accessToken}&pay_sig=${paySig}`,
+    signDataObj
+  );
+
+  if (res.data.errcode !== 0) {
+    throw new Error(`上传道具失败: errcode=${res.data.errcode}, errmsg=${res.data.errmsg}`);
+  }
+
+  return res.data;
+}
+
 module.exports = {
   generateVirtualPayParams,
   generatePaySig,
   generateSignature,
-  isConfigured
+  isConfigured,
+  getAccessToken,
+  uploadGoodsItem
 };

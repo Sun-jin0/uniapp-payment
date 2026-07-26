@@ -55,6 +55,11 @@
 
       <!-- 会员卡 -->
       <div v-if="activeTab === 'cards'">
+        <div style="margin-bottom: 12px; display: flex; justify-content: flex-end;">
+          <el-button type="warning" size="small" @click="syncGoods" :loading="syncLoading">
+            🔄 同步道具到微信虚拟支付
+          </el-button>
+        </div>
         <el-table :data="cardTypes" border stripe>
           <el-table-column prop="display_name" label="名称" width="120" />
           <el-table-column prop="card_key" label="标识" width="120" />
@@ -68,6 +73,12 @@
             <template #default="{ row }">{{ row.duration_days ? row.duration_days + '天' : '永久' }}</template>
           </el-table-column>
           <el-table-column prop="description" label="描述" show-overflow-tooltip />
+          <el-table-column prop="product_id" label="道具ID" width="140">
+            <template #default="{ row }">
+              <el-tag v-if="row.product_id" type="success" size="small">{{ row.product_id }}</el-tag>
+              <el-tag v-else type="info" size="small">未配置</el-tag>
+            </template>
+          </el-table-column>
           <el-table-column prop="enabled" label="状态" width="100">
             <template #default="{ row }">
               <el-switch v-model="row.enabled" :active-value="1" :inactive-value="0" @change="(val) => toggleCardStatus(row, val)" />
@@ -428,6 +439,7 @@ import { adminApi } from '@/api'
 
 const activeTab = ref('cards')
 const loading = ref(false)
+const syncLoading = ref(false)
 
 // 数据
 const stats = ref({})
@@ -664,6 +676,38 @@ const deleteCard = async (row) => {
     ElMessage.success('删除成功')
     loadCardTypes()
   } catch (e) { if (e !== 'cancel') ElMessage.error('删除失败') }
+}
+
+// 同步道具到微信虚拟支付
+const syncGoods = async () => {
+  const cardsWithPid = cardTypes.value.filter(c => c.product_id && c.enabled === 1)
+  if (cardsWithPid.length === 0) {
+    ElMessage.warning('没有已启用且配置了道具ID的会员卡，请先编辑会员卡填写虚拟支付道具ID')
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      `将 ${cardsWithPid.length} 个已启用的会员卡同步到微信虚拟支付平台，是否继续？`,
+      '同步道具',
+      { type: 'warning' }
+    )
+    syncLoading.value = true
+    const res = await adminApi.syncVirtualPayGoods()
+    const data = res.data || {}
+    if (data.failed > 0) {
+      ElMessage.warning(`同步完成: ${data.success}成功, ${data.failed}失败`)
+      console.error('同步失败的道具:', data.errors)
+    } else {
+      ElMessage.success(`同步成功: ${data.success}个道具已上传`)
+    }
+  } catch (e) {
+    if (e !== 'cancel') {
+      console.error('syncGoods error:', e)
+      ElMessage.error(e?.response?.data?.message || '同步失败')
+    }
+  } finally {
+    syncLoading.value = false
+  }
 }
 
 // 激活码操作

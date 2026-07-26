@@ -521,6 +521,7 @@ Object.assign(adminApi, {
   createCardType: (data) => service.post('/admin/membership/card-types', data),
   updateCardType: (id, data) => service.put(`/admin/membership/card-types/${id}`, data),
   deleteCardType: (id) => service.delete(`/admin/membership/card-types/${id}`),
+  syncVirtualPayGoods: () => service.post('/admin/membership/card-types/sync-goods'),
 
   getActivationCodes: () => service.get('/admin/membership/activation-codes'),
   createActivationCode: (data) => service.post('/admin/membership/activation-codes', data),

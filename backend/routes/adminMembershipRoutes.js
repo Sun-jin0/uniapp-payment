@@ -10,6 +10,7 @@ router.get('/card-types', auth, adminAuth, membershipController.adminGetCardType
 router.post('/card-types', auth, adminAuth, membershipController.adminCreateCardType);
 router.put('/card-types/:id', auth, adminAuth, membershipController.adminUpdateCardType);
 router.delete('/card-types/:id', auth, adminAuth, membershipController.adminDeleteCardType);
+router.post('/card-types/sync-goods', auth, adminAuth, membershipController.adminSyncVirtualPayGoods);
 
 // 折扣码管理
 router.get('/discounts', auth, adminAuth, membershipController.adminGetDiscounts);

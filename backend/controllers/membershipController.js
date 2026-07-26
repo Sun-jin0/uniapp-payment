@@ -990,6 +990,7 @@ module.exports = {
   adminCreateCardType,
   adminUpdateCardType,
   adminDeleteCardType,
+  adminSyncVirtualPayGoods,
   adminGetDiscounts,
   adminCreateDiscount,
   adminUpdateDiscount,
@@ -1007,6 +1008,53 @@ module.exports = {
   adminDeleteOrder,
   adminGetMemberships,
   adminAdjustMembership,
+// 同步会员卡到微信虚拟支付平台（批量上传道具）
+const adminSyncVirtualPayGoods = async (req, res) => {
+  try {
+    const configured = await virtualPay.isConfigured();
+    if (!configured) {
+      return res.status(400).json(errorResponse('虚拟支付未配置，请先在系统配置中填写 Offer ID 和 App Key'));
+    }
+
+    const cards = await Membership.getAdminCardTypes();
+    const cardsWithProductId = cards.filter(c => c.product_id && c.enabled === 1);
+
+    if (cardsWithProductId.length === 0) {
+      return res.status(400).json(errorResponse('没有已启用且配置了虚拟支付道具ID的会员卡'));
+    }
+
+    const results = [];
+    const errors = [];
+
+    for (const card of cardsWithProductId) {
+      try {
+        const priceInFen = Math.round(Number(card.price) * 100);
+        await virtualPay.uploadGoodsItem({
+          id: card.product_id,
+          name: card.display_name,
+          price: priceInFen,
+          remark: `${card.display_name} - ${card.duration_days ? card.duration_days + '天' : '永久'}会员`,
+          itemUrl: ''
+        });
+        results.push({ id: card.id, product_id: card.product_id, name: card.display_name, status: 'success' });
+      } catch (err) {
+        errors.push({ id: card.id, product_id: card.product_id, name: card.display_name, error: err.message });
+      }
+    }
+
+    res.json(successResponse({
+      total: cardsWithProductId.length,
+      success: results.length,
+      failed: errors.length,
+      results,
+      errors
+    }, `同步完成: ${results.length}成功, ${errors.length}失败`));
+  } catch (error) {
+    console.error('adminSyncVirtualPayGoods error:', error);
+    res.status(500).json(errorResponse('同步道具失败: ' + error.message));
+  }
+};
+
   adminGetGlobalDiscounts,
   adminCreateGlobalDiscount,
   adminUpdateGlobalDiscount,

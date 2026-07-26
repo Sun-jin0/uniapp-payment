@@ -468,7 +468,7 @@ class Membership {
       totalMembers: totalMembers[0].total,
       activeMembers: activeMembers[0].total,
       totalOrders: totalOrders[0].total,
-      totalRevenue: revenue[0].total || 0
+      totalRevenue: Number(revenue[0].total) || 0
     };
   }
 

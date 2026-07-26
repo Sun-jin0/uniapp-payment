@@ -426,8 +426,8 @@ class Order {
     return {
       totalOrders: totalResult[0].total,
       statusCounts,
-      totalRevenue: revenueResult[0].total_revenue || 0,
-      totalDiscount: discountResult[0].total_discount || 0
+      totalRevenue: Number(revenueResult[0].total_revenue) || 0,
+      totalDiscount: Number(discountResult[0].total_discount) || 0
     };
   }
 }
