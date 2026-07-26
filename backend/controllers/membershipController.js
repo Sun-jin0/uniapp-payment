@@ -214,7 +214,10 @@ const virtualPaySign = async (req, res) => {
     const userId = req.userId;
     const { orderNo, code } = req.body;
 
+    console.log(`[virtualPaySign] 收到请求: userId=${userId}, orderNo=${orderNo || '缺失'}, code=${code ? '已提供' : '缺失'}`);
+
     if (!orderNo || !code) {
+      console.error(`[virtualPaySign] 参数缺失: orderNo=${orderNo || '空'}, code=${code || '空'}`);
       return res.status(400).json(errorResponse('缺少必要参数 orderNo 或 code'));
     }
 

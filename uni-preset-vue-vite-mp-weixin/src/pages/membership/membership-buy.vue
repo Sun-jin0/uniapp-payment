@@ -315,7 +315,16 @@ const createAndPay = async () => {
     // #endif
   } catch (e) {
     console.error('createAndPay error:', e);
-    uni.showToast({ title: '支付失败，请稍后重试', icon: 'none' });
+    const errMsg = e?.message || e?.msg || '';
+    if (errMsg.includes('虚拟支付未配置')) {
+      uni.showToast({ title: '虚拟支付未配置，请联系管理员', icon: 'none', duration: 3000 });
+    } else if (errMsg.includes('session_key')) {
+      uni.showToast({ title: '登录已过期，请重新登录后重试', icon: 'none', duration: 3000 });
+    } else if (errMsg.includes('product_id') || errMsg.includes('productId')) {
+      uni.showToast({ title: '会员卡未配置虚拟支付商品ID', icon: 'none', duration: 3000 });
+    } else {
+      uni.showToast({ title: errMsg || '支付失败，请稍后重试', icon: 'none', duration: 3000 });
+    }
     loading.value = false;
   }
 };
