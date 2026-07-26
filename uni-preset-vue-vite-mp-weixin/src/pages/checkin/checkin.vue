@@ -183,6 +183,7 @@
 <script setup>
 import { ref, computed, onMounted, getCurrentInstance } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
+import { chooseImageWithPrivacy } from '@/utils/clipboard.js';
 
 const instance = getCurrentInstance();
 
@@ -205,15 +206,15 @@ const canSubmit = computed(() => {
   return content.value.trim().length > 0 || images.value.length > 0;
 });
 
-const chooseImage = () => {
-  uni.chooseImage({
+const chooseImage = async () => {
+  const result = await chooseImageWithPrivacy({
     count: 9 - images.value.length,
     sizeType: ['compressed'],
-    sourceType: ['album', 'camera'],
-    success: (res) => {
-      uploadImages(res.tempFilePaths);
-    }
+    sourceType: ['album', 'camera']
   });
+  if (result && result.tempFilePaths) {
+    uploadImages(result.tempFilePaths);
+  }
 };
 
 const uploadImages = async (filePaths) => {

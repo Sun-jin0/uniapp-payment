@@ -5,12 +5,12 @@
       <view class="privacy-title">隐私保护指引</view>
       <view class="privacy-body">
         <text class="privacy-text">
-          在使用复制功能前，请您仔细阅读并同意{{ privacyContractName }}。
+          在使用相关功能前，请您仔细阅读并同意{{ privacyContractName }}。
         </text>
         <view class="privacy-items">
-          <view class="privacy-item">
+          <view class="privacy-item" v-for="item in privacyItems" :key="item">
             <text class="item-dot">•</text>
-            <text class="item-text">我们需要使用您的剪贴板，用于复制分享码、链接、QQ群号等信息</text>
+            <text class="item-text">{{ item }}</text>
           </view>
         </view>
         <text class="privacy-link" @click="openPrivacyContract">查看完整隐私协议</text>
@@ -28,15 +28,24 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue';
+import { ref } from 'vue';
 
 const visible = ref(false);
 const privacyContractName = ref('《小程序隐私保护指引》');
 let resolvePromise = null;
 
+// 默认隐私项目列表
+const defaultPrivacyItems = [
+  '我们需要使用您的相册/相机权限，用于上传头像、反馈图片等',
+  '我们需要使用您的剪贴板，用于复制分享码、链接、QQ群号等信息'
+];
+
+const privacyItems = ref([...defaultPrivacyItems]);
+
 // 显示隐私协议弹窗
-const show = (name = '《小程序隐私保护指引》') => {
-  privacyContractName.value = name;
+const show = (options = {}) => {
+  privacyContractName.value = options.privacyContractName || '《小程序隐私保护指引》';
+  privacyItems.value = options.privacyItems || [...defaultPrivacyItems];
   visible.value = true;
   return new Promise((resolve) => {
     resolvePromise = resolve;
@@ -61,7 +70,7 @@ const handleBackdropClick = () => {
 const handleDisagree = () => {
   uni.showModal({
     title: '提示',
-    content: '您需要同意隐私保护指引才能使用复制功能。',
+    content: '您需要同意隐私保护指引才能使用该功能。',
     showCancel: false,
     confirmText: '知道了'
   });

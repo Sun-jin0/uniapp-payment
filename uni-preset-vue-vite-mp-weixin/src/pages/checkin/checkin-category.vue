@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <view class="checkin-category">
     <!-- 顶部背景 -->
     <view class="header-bg">
@@ -531,6 +531,7 @@ import { ref, computed, onMounted, watch } from 'vue';
 import request, { BASE_URL } from '../../api/request.js';
 import * as htmlToImage from 'html-to-image';
 import { checkTextContent, checkImageContent } from '../../utils/contentSecurity.js';
+import { chooseImageWithPrivacy } from '@/utils/clipboard.js';
 
 // 微信小程序分享配置
 // #ifdef MP-WEIXIN
@@ -1574,42 +1575,41 @@ const closeModal = () => {
 };
 
 const chooseImage = async () => {
-  uni.chooseImage({
+  const result = await chooseImageWithPrivacy({
     count: 9 - checkinImages.value.length,
     sizeType: ['compressed'],
-    sourceType: ['album', 'camera'],
-    success: async (res) => {
-      uni.showLoading({ title: '检测图片中...' });
-      
-      const uploadedUrls = [];
-      for (const tempFilePath of res.tempFilePaths) {
-        try {
-          // 先进行图片内容安全检测
-          const checkResult = await checkImageContent(tempFilePath);
-          if (!checkResult.isSafe) {
-            uni.hideLoading();
-            uni.showToast({ title: checkResult.message || '图片含有违规内容', icon: 'none' });
-            return;
-          }
-          
-          uni.showLoading({ title: '上传图片中...' });
-          
-          const compressedPath = await compressImage(tempFilePath);
-          const uploadedUrl = await uploadImage(compressedPath);
-          uploadedUrls.push(uploadedUrl);
-        } catch (error) {
-          console.error('图片处理失败:', error);
-        }
-      }
-      
-      uni.hideLoading();
-      checkinImages.value.push(...uploadedUrls);
-      
-      if (uploadedUrls.length < res.tempFilePaths.length) {
-        uni.showToast({ title: '部分图片上传失败', icon: 'none' });
-      }
-    }
+    sourceType: ['album', 'camera']
   });
+  if (!result || !result.tempFilePaths) return;
+
+  uni.showLoading({ title: '检测图片中...' });
+  const uploadedUrls = [];
+  for (const tempFilePath of result.tempFilePaths) {
+    try {
+      // 先进行图片内容安全检测
+      const checkResult = await checkImageContent(tempFilePath);
+      if (!checkResult.isSafe) {
+        uni.hideLoading();
+        uni.showToast({ title: checkResult.message || '图片含有违规内容', icon: 'none' });
+        return;
+      }
+
+      uni.showLoading({ title: '上传图片中...' });
+
+      const compressedPath = await compressImage(tempFilePath);
+      const uploadedUrl = await uploadImage(compressedPath);
+      uploadedUrls.push(uploadedUrl);
+    } catch (error) {
+      console.error('图片处理失败:', error);
+    }
+  }
+
+  uni.hideLoading();
+  checkinImages.value.push(...uploadedUrls);
+
+  if (uploadedUrls.length < result.tempFilePaths.length) {
+    uni.showToast({ title: '部分图片上传失败', icon: 'none' });
+  }
 };
 
 const submitCheckin = async () => {
@@ -1762,32 +1762,31 @@ const closeEditModal = () => {
 };
 
 const chooseEditImage = async () => {
-  uni.chooseImage({
+  const result = await chooseImageWithPrivacy({
     count: 9 - editImages.value.length,
     sizeType: ['compressed'],
-    sourceType: ['album', 'camera'],
-    success: async (res) => {
-      uni.showLoading({ title: '处理图片中...' });
-      
-      const uploadedUrls = [];
-      for (const tempFilePath of res.tempFilePaths) {
-        try {
-          const compressedPath = await compressImage(tempFilePath);
-          const uploadedUrl = await uploadImage(compressedPath);
-          uploadedUrls.push(uploadedUrl);
-        } catch (error) {
-          console.error('图片处理失败:', error);
-        }
-      }
-      
-      uni.hideLoading();
-      editImages.value = [...editImages.value, ...uploadedUrls];
-      
-      if (uploadedUrls.length < res.tempFilePaths.length) {
-        uni.showToast({ title: '部分图片上传失败', icon: 'none' });
-      }
-    }
+    sourceType: ['album', 'camera']
   });
+  if (!result || !result.tempFilePaths) return;
+
+  uni.showLoading({ title: '处理图片中...' });
+  const uploadedUrls = [];
+  for (const tempFilePath of result.tempFilePaths) {
+    try {
+      const compressedPath = await compressImage(tempFilePath);
+      const uploadedUrl = await uploadImage(compressedPath);
+      uploadedUrls.push(uploadedUrl);
+    } catch (error) {
+      console.error('图片处理失败:', error);
+    }
+  }
+
+  uni.hideLoading();
+  editImages.value = [...editImages.value, ...uploadedUrls];
+
+  if (uploadedUrls.length < result.tempFilePaths.length) {
+    uni.showToast({ title: '部分图片上传失败', icon: 'none' });
+  }
 };
 
 const submitEdit = async () => {

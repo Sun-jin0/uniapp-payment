@@ -101,6 +101,7 @@
 
 <script setup>
 import { ref, onMounted, watch, getCurrentInstance } from 'vue';
+import { chooseImageWithPrivacy } from '@/utils/clipboard.js';
 
 const props = defineProps({
   modelValue: {
@@ -186,25 +187,21 @@ const removeFormat = () => {
 };
 
 // 插入图片
-const insertImage = () => {
+const insertImage = async () => {
   if (!editorCtx || props.disabled) return;
-  
-  uni.chooseImage({
-    count: 1,
-    success: (res) => {
-      const tempFilePath = res.tempFilePaths[0];
-      // 上传图片到服务器
-      uploadImage(tempFilePath);
-    }
-  });
+
+  const result = await chooseImageWithPrivacy({ count: 1 });
+  if (result && result.tempFilePaths) {
+    uploadImage(result.tempFilePaths[0]);
+  }
 };
 
 // 上传图片
 const uploadImage = (filePath) => {
   uni.showLoading({ title: '上传中...' });
   
-  // 获取API基础URL
-  const apiBaseUrl = uni.getStorageSync('apiBaseUrl') || 'https://yizhansa.cn/api';
+  // 获取API基础URL（开发模式使用代理地址）
+  const apiBaseUrl = uni.getStorageSync('apiBaseUrl') || (import.meta.env.DEV ? '/api' : 'https://yizhansa.cn/api');
   const token = uni.getStorageSync('token') || '';
   
   console.log('上传图片到:', `${apiBaseUrl}/upload/image`);

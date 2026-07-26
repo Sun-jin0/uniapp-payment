@@ -233,6 +233,21 @@ const virtualPaySign = async (req, res) => {
       return res.status(400).json(errorResponse('订单状态不正确'));
     }
 
+    // 1.5 每次支付请求都生成新的 outTradeNo，避免 ORDER_CLOSED
+    // 微信虚拟支付：用过的 outTradeNo 如果订单关闭，再使用会报 ORDER_CLOSED (-15012)
+    // 必须每次都生成新的 outTradeNo，不能用原始 order_no
+    try {
+      await pool.query('ALTER TABLE membership_orders ADD COLUMN pay_attempt_count INT DEFAULT 0 COMMENT "支付尝试次数"');
+    } catch (e) {
+      // 字段已存在则忽略
+    }
+    const [attemptRows] = await pool.query('SELECT pay_attempt_count FROM membership_orders WHERE id = ?', [order.id]);
+    const attemptCount = (attemptRows[0]?.pay_attempt_count || 0) + 1;
+    await pool.query('UPDATE membership_orders SET pay_attempt_count = ? WHERE id = ?', [attemptCount, order.id]);
+    // 始终使用带后缀的 outTradeNo，确保每次都是新订单号
+    const outTradeNo = `${order.order_no}_R${attemptCount}`;
+    console.log(`[virtualPaySign] 支付尝试: 第${attemptCount}次, outTradeNo=${outTradeNo}`);
+
     // 2. 获取最新 session_key（通过前端传来的 code 调用微信API）
     const wxRes = await axios.get('https://api.weixin.qq.com/sns/jscode2session', {
       params: {
@@ -248,6 +263,7 @@ const virtualPaySign = async (req, res) => {
       console.error('[virtualPaySign] 获取session_key失败:', wxErrcode, wxErrmsg);
       return res.status(400).json(errorResponse('获取session_key失败，请重新登录后重试'));
     }
+    console.log(`[virtualPaySign] session_key获取成功: ${session_key.substring(0, 8)}...(len=${session_key.length})`);
 
     // 3. 更新用户 session_key
     await pool.query('UPDATE users SET session_key = ? WHERE id = ?', [session_key, userId]);
@@ -266,13 +282,17 @@ const virtualPaySign = async (req, res) => {
     }
 
     // 6. 生成虚拟支付参数
-    const goodsPrice = Math.round(order.final_price * 100); // 元转分
+    // 重要：goodsPrice 必须用道具原价（与微信后台配置一致），不能用折扣价
+    // 如果有折扣，用 activitySellingPrice 传入实际支付价格
+    const goodsPrice = Math.round(Number(cardType.price) * 100); // 道具原价（分）
+    const actualPrice = Math.round(Number(order.final_price) * 100); // 实付价（分）
     const payParams = await virtualPay.generateVirtualPayParams({
-      orderNo: order.order_no,
+      orderNo: outTradeNo,  // 用 outTradeNo（重试时带后缀），避免 ORDER_CLOSED
       productId: cardType.product_id,
-      goodsPrice,
+      goodsPrice,  // 原价，必须与微信后台道具价格一致
+      activitySellingPrice: actualPrice < goodsPrice ? actualPrice : undefined,  // 有折扣时传入优惠价
       buyQuantity: 1,
-      attach: order.order_no
+      attach: order.order_no  // attach 仍用原始订单号，便于回调匹配
     }, session_key);
 
     // 7. 标记订单为虚拟支付类型
@@ -289,6 +309,96 @@ const virtualPaySign = async (req, res) => {
   } catch (error) {
     console.error('[virtualPaySign] error:', error);
     res.status(500).json(errorResponse(error.message || '虚拟支付签名生成失败'));
+  }
+};
+
+// 确认虚拟支付结果（前端驱动）
+// 当 wx.requestVirtualPayment 返回 success 后，前端主动调用此接口确认支付并激活会员
+// 解决：本地开发环境无法接收微信回调通知导致会员未激活的问题
+const confirmVirtualPay = async (req, res) => {
+  try {
+    const userId = req.userId;
+    const { orderNo } = req.body;
+
+    if (!orderNo) {
+      return res.status(400).json(errorResponse('缺少订单号'));
+    }
+
+    // 1. 验证订单
+    const order = await Order.getOrderByNo(orderNo);
+    if (!order) {
+      return res.status(404).json(errorResponse('订单不存在'));
+    }
+    if (order.user_id !== userId) {
+      return res.status(403).json(errorResponse('无权操作此订单'));
+    }
+
+    // 2. 根据订单状态处理
+    if (order.status === 'active') {
+      // 订单已激活，直接返回成功
+      const membership = await Membership.getUserMembership(userId);
+      return res.json(successResponse({
+        orderNo: order.order_no,
+        status: 'active',
+        membershipEnd: order.membership_end,
+        membership
+      }, '会员已激活'));
+    }
+
+    if (order.status === 'paid') {
+      // 已支付但未激活，直接激活
+      const activateResult = await Order.activateMembership(order.id);
+      const membership = await Membership.getUserMembership(userId);
+      console.log(`✅ [confirmVirtualPay] 订单 ${orderNo} 已激活会员`);
+      return res.json(successResponse({
+        orderNo: order.order_no,
+        status: 'active',
+        membershipEnd: activateResult.membershipEnd,
+        membership
+      }, '会员激活成功'));
+    }
+
+    if (order.status === 'pending') {
+      // 待支付 → 标记为已支付并激活
+      // 前端已确认支付成功（wx.requestVirtualPayment success），直接更新订单状态
+      console.log(`[confirmVirtualPay] 订单 ${orderNo} 前端确认支付成功，开始激活会员`);
+
+      await Order.payOrder(order.id, 'virtual', {
+        paymentTime: new Date(),
+        paymentTransactionId: `VP${Date.now()}${Math.floor(Math.random() * 10000)}`,
+        paymentMethod: 'wechat_virtual'
+      });
+
+      const activateResult = await Order.activateMembership(order.id);
+      const membership = await Membership.getUserMembership(userId);
+      console.log(`✅ [confirmVirtualPay] 订单 ${orderNo} 支付确认成功，会员已激活`);
+
+      // 异步通知微信发货（不阻塞主流程，失败仅记录日志）
+      // notify_provide_goods 只需 access_token，不需要 pay_sig 和 openid
+      setImmediate(async () => {
+        try {
+          await virtualPay.notifyProvideGoods({
+            orderId: order.order_no
+          });
+          console.log(`[confirmVirtualPay] 发货通知成功: orderNo=${orderNo}`);
+        } catch (notifyErr) {
+          console.error(`[confirmVirtualPay] 发货通知失败(非致命): ${notifyErr.message}`);
+        }
+      });
+
+      return res.json(successResponse({
+        orderNo: order.order_no,
+        status: 'active',
+        membershipEnd: activateResult.membershipEnd,
+        membership
+      }, '支付确认成功，会员已激活'));
+    }
+
+    // 其他状态（cancelled, refund_pending, refunded 等）
+    return res.status(400).json(errorResponse(`订单状态异常: ${order.status}`));
+  } catch (error) {
+    console.error('[confirmVirtualPay] error:', error);
+    res.status(500).json(errorResponse(error.message || '支付确认失败'));
   }
 };
 
@@ -334,13 +444,13 @@ const paymentNotify = async (req, res) => {
   }
 };
 
-// 取消订单
+// 取消订单（使用数据库 ID，与管理端统一）
 const cancelOrder = async (req, res) => {
   try {
     const userId = req.userId;
-    const { orderNo } = req.params;
+    const { orderId } = req.params;
 
-    const order = await Order.getOrderByNo(orderNo);
+    const order = await Order.getOrderById(orderId);
     if (!order) {
       return res.status(404).json(errorResponse('订单不存在'));
     }
@@ -351,7 +461,7 @@ const cancelOrder = async (req, res) => {
     // 如果已调用微信支付下单，先关闭微信订单
     if (order.status === 'pending') {
       try {
-        await wechatPay.closeOrder(orderNo);
+        await wechatPay.closeOrder(order.order_no);
       } catch (err) {
         console.error('关闭微信订单失败:', err.message);
         // 不影响取消逻辑
@@ -366,14 +476,14 @@ const cancelOrder = async (req, res) => {
   }
 };
 
-// 申请退款（用户端）— 提交退款申请，需管理员审核
+// 申请退款（用户端）— 提交退款申请，需管理员审核（使用数据库 ID，与管理端统一）
 const refundOrder = async (req, res) => {
   try {
     const userId = req.userId;
-    const { orderNo } = req.params;
+    const { orderId } = req.params;
     const { reason } = req.body;
 
-    const order = await Order.getOrderByNo(orderNo);
+    const order = await Order.getOrderById(orderId);
     if (!order) {
       return res.status(404).json(errorResponse('订单不存在'));
     }
@@ -402,13 +512,13 @@ const getMyOrders = async (req, res) => {
   }
 };
 
-// 删除订单
+// 删除订单（使用数据库 ID，与管理端统一）
 const deleteOrder = async (req, res) => {
   try {
     const userId = req.userId;
-    const { orderNo } = req.params;
+    const { orderId } = req.params;
 
-    const order = await Order.getOrderByNo(orderNo);
+    const order = await Order.getOrderById(orderId);
     if (!order) {
       return res.status(404).json(errorResponse('订单不存在'));
     }
@@ -658,6 +768,7 @@ const adminGetOrders = async (req, res) => {
 const adminGetOrderDetail = async (req, res) => {
   try {
     const { orderId } = req.params;
+    // 管理端使用数据库ID查找订单（前端传的是 order.id，非 order_no）
     const order = await Order.getOrderById(orderId);
     if (!order) {
       return res.status(404).json(errorResponse('订单不存在'));
@@ -688,7 +799,7 @@ const adminUpdateOrderStatus = async (req, res) => {
   }
 };
 
-// 管理员审核通过退款 — 真正退款并收回会员权益
+// 管理员审核通过退款 — 虚拟支付订单调用微信退款API，JSAPI订单仅更新本地DB
 const adminRefundOrder = async (req, res) => {
   try {
     const { orderId } = req.params;
@@ -699,6 +810,72 @@ const adminRefundOrder = async (req, res) => {
       return res.status(404).json(errorResponse('订单不存在'));
     }
 
+    // 虚拟支付订单：需要先调用微信退款API
+    if (order.payment_type === 'virtual') {
+      console.log(`[adminRefundOrder] 虚拟支付订单，调用微信退款API: orderId=${orderId}`);
+
+      // 获取用户openid和session_key
+      const user = await User.findById(order.user_id);
+      if (!user || !user.openid) {
+        return res.status(400).json(errorResponse('无法获取用户openid，无法发起微信退款'));
+      }
+      if (!user.session_key) {
+        return res.status(400).json(errorResponse('用户session_key不存在，请让用户重新登录后再退款'));
+      }
+
+      // 查询微信订单获取 left_fee
+      let leftFee = Math.round(Number(order.final_price) * 100); // 默认使用本地金额
+      try {
+        const wxOrderResult = await virtualPay.queryOrder({
+          openid: user.openid,
+          orderId: order.order_no,
+          sessionKey: user.session_key
+        });
+        if (wxOrderResult.order && wxOrderResult.order.left_fee !== undefined) {
+          leftFee = wxOrderResult.order.left_fee;
+          console.log(`[adminRefundOrder] 微信订单left_fee: ${leftFee}分`);
+          // 记录 left_fee 到数据库
+          try {
+            await pool.query('UPDATE membership_orders SET wx_left_fee = ? WHERE id = ?', [leftFee, order.id]);
+          } catch (e) { /* 忽略 */ }
+        }
+      } catch (queryErr) {
+        console.warn(`[adminRefundOrder] 查询微信订单失败，使用本地金额: ${queryErr.message}`);
+      }
+
+      // 生成退款单号：长度8-32，仅允许字母数字'_''-'
+      // 使用短格式避免超长: RF + 时间戳后10位 + 随机4位
+      const refundOrderId = `RF${Date.now().toString().slice(-10)}${Math.floor(Math.random() * 10000).toString().padStart(4, '0')}`;
+      const refundFee = leftFee; // 全额退款
+
+      // 调用微信退款API（需要session_key）
+      try {
+        const refundResult = await virtualPay.refundOrder({
+          openid: user.openid,
+          orderId: order.order_no,
+          refundOrderId,
+          leftFee,
+          refundFee,
+          sessionKey: user.session_key,
+          bizMeta: `管理员退款: ${reason || '审核通过'}`,
+          refundReason: '3',  // 意愿问题
+          reqFrom: '1'        // 人工客服退款
+        });
+
+        // 微信退款成功，记录退款单号
+        try {
+          await pool.query('UPDATE membership_orders SET wx_refund_order_id = ? WHERE id = ?', [refundOrderId, order.id]);
+        } catch (e) { /* 忽略 */ }
+
+        console.log(`[adminRefundOrder] 微信退款成功: refundOrderId=${refundOrderId}`);
+      } catch (refundErr) {
+        // 微信退款失败
+        console.error(`[adminRefundOrder] 微信退款失败: ${refundErr.message}`);
+        return res.status(400).json(errorResponse(`微信退款失败: ${refundErr.message}，请稍后重试或手动处理`));
+      }
+    }
+
+    // 更新本地数据库（虚拟支付已成功退款，或JSAPI支付仅更新本地）
     await Order.approveRefund(order.id);
 
     // 如果有退款原因，记录到订单
@@ -710,7 +887,8 @@ const adminRefundOrder = async (req, res) => {
       }
     }
 
-    res.json(successResponse(null, '退款审核通过，会员权益已收回'));
+    const refundType = order.payment_type === 'virtual' ? '微信退款+本地' : '仅本地退款';
+    res.json(successResponse(null, `退款审核通过（${refundType}），会员权益已收回`));
   } catch (error) {
     console.error('adminRefundOrder error:', error);
     res.status(400).json(errorResponse(error.message || '退款审核失败'));
@@ -966,6 +1144,240 @@ const adminDeleteActivationCode = async (req, res) => {
   }
 };
 
+// 同步会员卡到微信虚拟支付平台（上传+发布道具）
+const adminSyncVirtualPayGoods = async (req, res) => {
+  try {
+    const configured = await virtualPay.isConfigured();
+    if (!configured) {
+      return res.status(400).json(errorResponse('虚拟支付未配置，请先在系统配置中填写 Offer ID 和 App Key'));
+    }
+
+    const cards = await Membership.getAdminCardTypes();
+    const enabledCards = cards.filter(c => c.enabled === 1);
+
+    if (enabledCards.length === 0) {
+      return res.status(400).json(errorResponse('没有已启用的会员卡'));
+    }
+
+    const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+    const uploadResults = [];
+    const uploadErrors = [];
+
+    // 步骤1：为无 product_id 的卡自动生成
+    for (const card of enabledCards) {
+      if (!card.product_id && card.card_key) {
+        const generatedPid = `hy_${card.card_key}`;
+        await Membership.updateCardType(card.id, { product_id: generatedPid });
+        card.product_id = generatedPid;
+        console.log(`[syncGoods] 自动生成product_id: card=${card.display_name}, pid=${generatedPid}`);
+      }
+    }
+
+    const cardsWithProductId = enabledCards.filter(c => c.product_id);
+
+    // 步骤2：逐个上传道具（带延迟和重试）
+    for (const card of cardsWithProductId) {
+      try {
+        const priceInFen = Math.round(Number(card.price) * 100);
+        await virtualPay.callWithRetry(() => virtualPay.uploadGoodsItem({
+          id: card.product_id,
+          name: card.display_name,
+          price: priceInFen,
+          remark: `${card.display_name} - ${card.duration_days ? card.duration_days + '天' : '永久'}会员`,
+          itemUrl: ''
+        }));
+        uploadResults.push({ id: card.id, product_id: card.product_id, name: card.display_name, status: 'uploaded' });
+        await Membership.updateCardTypeVirtualPayStatus(card.id, 'uploaded');
+      } catch (err) {
+        uploadErrors.push({ id: card.id, product_id: card.product_id, name: card.display_name, error: err.message });
+        await Membership.updateCardTypeVirtualPayStatus(card.id, 'failed');
+      }
+      // 每次上传间隔2秒，避免频控（微信限制每秒5次，保守起见用2秒）
+      await sleep(2000);
+    }
+
+    // 步骤3：等待上传任务完成（status=3表示全部成功，status=2表示部分失败）
+    if (uploadResults.length > 0) {
+      console.log('[syncGoods] 等待上传任务完成...');
+      let uploadSuccess = false;
+      for (let i = 0; i < 15; i++) {
+        await sleep(2000);
+        try {
+          const uploadStatusRes = await virtualPay.queryUploadGoods();
+          // 微信返回格式可能是 { status } 或 { data: { status } }
+          const status = uploadStatusRes.status !== undefined ? uploadStatusRes.status : uploadStatusRes.data?.status;
+          console.log(`[syncGoods] 上传状态查询: status=${status}, raw=${JSON.stringify(uploadStatusRes).substring(0, 200)}`);
+          if (status === 3) {
+            console.log('[syncGoods] 上传任务全部成功');
+            uploadSuccess = true;
+            break;
+          } else if (status === 2) {
+            console.log('[syncGoods] 上传任务部分失败，仍然尝试发布成功的道具');
+            uploadSuccess = true;
+            break;
+          }
+        } catch (e) {
+          console.warn('[syncGoods] 查询上传状态失败:', e.message);
+        }
+      }
+
+      // 如果上传未成功完成，不继续发布
+      if (!uploadSuccess) {
+        console.log('[syncGoods] 上传任务未完成，跳过发布步骤');
+      }
+    }
+
+    // 步骤4：逐个发布道具（仅在上传成功后发布）
+    const publishResults = [];
+    const publishErrors = [];
+
+    for (const card of uploadResults) {
+      try {
+        await virtualPay.callWithRetry(() => virtualPay.publishGoodsItem(card.product_id));
+        publishResults.push({ ...card, status: 'published' });
+        await Membership.updateCardTypeVirtualPayStatus(card.id, 'published');
+      } catch (err) {
+        publishErrors.push({ ...card, publishError: err.message });
+        // 发布失败但上传成功，状态保留为 uploaded
+      }
+      // 每次发布间隔2秒
+      await sleep(2000);
+    }
+
+    res.json(successResponse({
+      total: cardsWithProductId.length,
+      uploaded: uploadResults.length,
+      uploadFailed: uploadErrors.length,
+      published: publishResults.length,
+      publishFailed: publishErrors.length,
+      uploadResults,
+      uploadErrors,
+      publishResults,
+      publishErrors
+    }, `同步完成: ${uploadResults.length}个上传成功, ${publishResults.length}个发布成功`));
+  } catch (error) {
+    console.error('adminSyncVirtualPayGoods error:', error);
+    res.status(500).json(errorResponse('同步道具失败: ' + error.message));
+  }
+};
+
+// 手动发布已上传的道具到微信虚拟支付平台
+const adminPublishVirtualPayGoods = async (req, res) => {
+  try {
+    const configured = await virtualPay.isConfigured();
+    if (!configured) {
+      return res.status(400).json(errorResponse('虚拟支付未配置'));
+    }
+
+    const cards = await Membership.getAdminCardTypes();
+    // 发布已上传但未发布的卡（或所有有 product_id 的已启用卡）
+    const cardsToPublish = cards.filter(c => c.product_id && c.enabled === 1 && c.virtual_pay_status !== 'published');
+
+    if (cardsToPublish.length === 0) {
+      return res.status(400).json(errorResponse('没有需要发布的道具'));
+    }
+
+    const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+    const results = [];
+    const errors = [];
+
+    for (const card of cardsToPublish) {
+      try {
+        await virtualPay.callWithRetry(() => virtualPay.publishGoodsItem(card.product_id));
+        results.push({ id: card.id, product_id: card.product_id, name: card.display_name, status: 'published' });
+        await Membership.updateCardTypeVirtualPayStatus(card.id, 'published');
+      } catch (err) {
+        errors.push({ id: card.id, product_id: card.product_id, name: card.display_name, error: err.message });
+      }
+      await sleep(2000);
+    }
+
+    res.json(successResponse({
+      total: cardsToPublish.length,
+      success: results.length,
+      failed: errors.length,
+      results,
+      errors
+    }, `发布完成: ${results.length}成功, ${errors.length}失败`));
+  } catch (error) {
+    console.error('adminPublishVirtualPayGoods error:', error);
+    res.status(500).json(errorResponse('发布道具失败: ' + error.message));
+  }
+};
+
+// 查询微信订单状态（获取 left_fee 等退款必要信息）
+const adminQueryVirtualPayOrder = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+
+    const order = await Order.getOrderById(orderId);
+    if (!order) {
+      return res.status(404).json(errorResponse('订单不存在'));
+    }
+
+    // 获取用户 openid 和 session_key
+    const user = await User.findById(order.user_id);
+    if (!user || !user.openid) {
+      return res.status(400).json(errorResponse('无法获取用户openid'));
+    }
+    if (!user.session_key) {
+      return res.status(400).json(errorResponse('用户session_key不存在，请让用户重新登录'));
+    }
+
+    // 使用订单的 outTradeNo 查询微信订单
+    const outTradeNo = order.order_no;
+
+    const wxOrder = await virtualPay.queryOrder({
+      openid: user.openid,
+      orderId: outTradeNo,
+      sessionKey: user.session_key
+    });
+
+    res.json(successResponse(wxOrder, '查询成功'));
+  } catch (error) {
+    console.error('adminQueryVirtualPayOrder error:', error);
+    res.status(500).json(errorResponse('查询微信订单失败: ' + error.message));
+  }
+};
+
+// 为指定会员卡自动生成 product_id
+const adminAutoGenerateProductId = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const card = await Membership.getCardTypeById(id);
+    if (!card) {
+      return res.status(404).json(errorResponse('会员卡不存在'));
+    }
+
+    if (card.product_id) {
+      return res.status(400).json(errorResponse('该会员卡已有 product_id，无需自动生成'));
+    }
+
+    if (!card.card_key) {
+      return res.status(400).json(errorResponse('会员卡缺少 card_key，无法自动生成'));
+    }
+
+    const generatedPid = `hy_${card.card_key}`;
+
+    // 检查唯一性
+    const [existing] = await pool.query(
+      'SELECT id FROM membership_card_types WHERE product_id = ? AND id != ?',
+      [generatedPid, id]
+    );
+    if (existing.length > 0) {
+      return res.status(400).json(errorResponse(`生成的 product_id "${generatedPid}" 已被其他卡使用`));
+    }
+
+    await Membership.updateCardType(id, { product_id: generatedPid });
+
+    res.json(successResponse({ product_id: generatedPid }, 'product_id 已自动生成'));
+  } catch (error) {
+    console.error('adminAutoGenerateProductId error:', error);
+    res.status(500).json(errorResponse('自动生成失败: ' + error.message));
+  }
+};
+
 module.exports = {
   // 用户端
   getCardTypes,
@@ -978,6 +1390,7 @@ module.exports = {
   createOrder,
   createPayment,
   virtualPaySign,
+  confirmVirtualPay,
   paymentNotify,
   cancelOrder,
   refundOrder,
@@ -991,6 +1404,9 @@ module.exports = {
   adminUpdateCardType,
   adminDeleteCardType,
   adminSyncVirtualPayGoods,
+  adminPublishVirtualPayGoods,
+  adminQueryVirtualPayOrder,
+  adminAutoGenerateProductId,
   adminGetDiscounts,
   adminCreateDiscount,
   adminUpdateDiscount,
@@ -1008,53 +1424,6 @@ module.exports = {
   adminDeleteOrder,
   adminGetMemberships,
   adminAdjustMembership,
-// 同步会员卡到微信虚拟支付平台（批量上传道具）
-const adminSyncVirtualPayGoods = async (req, res) => {
-  try {
-    const configured = await virtualPay.isConfigured();
-    if (!configured) {
-      return res.status(400).json(errorResponse('虚拟支付未配置，请先在系统配置中填写 Offer ID 和 App Key'));
-    }
-
-    const cards = await Membership.getAdminCardTypes();
-    const cardsWithProductId = cards.filter(c => c.product_id && c.enabled === 1);
-
-    if (cardsWithProductId.length === 0) {
-      return res.status(400).json(errorResponse('没有已启用且配置了虚拟支付道具ID的会员卡'));
-    }
-
-    const results = [];
-    const errors = [];
-
-    for (const card of cardsWithProductId) {
-      try {
-        const priceInFen = Math.round(Number(card.price) * 100);
-        await virtualPay.uploadGoodsItem({
-          id: card.product_id,
-          name: card.display_name,
-          price: priceInFen,
-          remark: `${card.display_name} - ${card.duration_days ? card.duration_days + '天' : '永久'}会员`,
-          itemUrl: ''
-        });
-        results.push({ id: card.id, product_id: card.product_id, name: card.display_name, status: 'success' });
-      } catch (err) {
-        errors.push({ id: card.id, product_id: card.product_id, name: card.display_name, error: err.message });
-      }
-    }
-
-    res.json(successResponse({
-      total: cardsWithProductId.length,
-      success: results.length,
-      failed: errors.length,
-      results,
-      errors
-    }, `同步完成: ${results.length}成功, ${errors.length}失败`));
-  } catch (error) {
-    console.error('adminSyncVirtualPayGoods error:', error);
-    res.status(500).json(errorResponse('同步道具失败: ' + error.message));
-  }
-};
-
   adminGetGlobalDiscounts,
   adminCreateGlobalDiscount,
   adminUpdateGlobalDiscount,

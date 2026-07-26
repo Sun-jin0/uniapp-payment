@@ -85,8 +85,12 @@
               <el-input v-model="wxPayConfig.wx_virtual_pay_offer_id" placeholder="虚拟支付基础配置中的offerId" />
             </el-form-item>
 
-            <el-form-item label="App Key">
-              <el-input v-model="wxPayConfig.wx_virtual_pay_app_key" placeholder="虚拟支付后台获取的appKey" show-password />
+            <el-form-item label="现网 App Key">
+              <el-input v-model="wxPayConfig.wx_virtual_pay_app_key" placeholder="虚拟支付现网环境(appKey)" show-password />
+            </el-form-item>
+
+            <el-form-item label="沙箱 App Key">
+              <el-input v-model="wxPayConfig.wx_virtual_pay_app_key_sandbox" placeholder="虚拟支付沙箱环境(appKeySandbox)" show-password />
             </el-form-item>
 
             <el-form-item label="环境">
@@ -94,6 +98,7 @@
                 <el-radio label="0">正式环境</el-radio>
                 <el-radio label="1">沙箱环境</el-radio>
               </el-radio-group>
+              <div class="cert-tip" style="margin-left: 12px;">测试时请选择沙箱环境并填入沙箱AppKey</div>
             </el-form-item>
           </el-card>
 
@@ -248,6 +253,7 @@ const wxPayConfig = ref({
   // 虚拟支付配置
   wx_virtual_pay_offer_id: '',
   wx_virtual_pay_app_key: '',
+  wx_virtual_pay_app_key_sandbox: '',
   wx_virtual_pay_env: '0'
 })
 
@@ -333,7 +339,8 @@ const saveWxPayConfig = async () => {
       wx_pay_cert_path: '微信支付证书路径',
       wx_pay_key_path: '微信支付私钥路径',
       wx_virtual_pay_offer_id: '虚拟支付 OfferId',
-      wx_virtual_pay_app_key: '虚拟支付 AppKey',
+      wx_virtual_pay_app_key: '虚拟支付现网 AppKey',
+      wx_virtual_pay_app_key_sandbox: '虚拟支付沙箱 AppKey',
       wx_virtual_pay_env: '虚拟支付环境(0=正式/1=沙箱)'
     }
     for (const [key, value] of Object.entries(wxPayConfig.value)) {

@@ -1,6 +1,9 @@
 /**
  * 剪贴板工具函数
  * 处理微信小程序剪贴板 API，包括隐私协议未声明时的降级处理
+ * 
+ * 注意：从2026年起，隐私授权已通过 App.vue 中的全局 wx.onNeedPrivacyAuthorization 处理
+ * 调用隐私相关 API 时会自动弹出隐私协议弹窗，无需手动检查
  */
 
 // 全局隐私协议弹窗引用
@@ -70,19 +73,18 @@ const showPrivacyAgreementModal = (privacyContractName) => {
   return new Promise((resolve) => {
     // 如果有全局弹窗引用，使用它
     if (privacyAgreementRef) {
-      privacyAgreementRef.show(privacyContractName).then(resolve);
+      privacyAgreementRef.show({ privacyContractName }).then(resolve);
       return;
     }
 
     // 否则使用简单的提示
     uni.showModal({
       title: '需要同意隐私协议',
-      content: `您需要同意${privacyContractName}才能使用复制功能。`,
+      content: `您需要同意${privacyContractName}才能使用该功能。`,
       confirmText: '去设置',
       cancelText: '取消',
       success: (res) => {
         if (res.confirm) {
-          // 跳转到设置页面或显示隐私协议
           openPrivacyContract();
         }
         resolve(false);
@@ -116,12 +118,6 @@ export const copyToClipboard = async (text, options = {}) => {
   if (privacySetting.needAuthorization) {
     const agreed = await showPrivacyAgreementModal(privacySetting.privacyContractName);
     if (!agreed) {
-      return false;
-    }
-    // 用户同意后，再次尝试检查隐私协议状态
-    const newSetting = await checkPrivacySetting();
-    if (newSetting.needAuthorization) {
-      // 如果还需要授权，说明用户还没有真正同意，返回失败
       return false;
     }
   }
@@ -161,7 +157,6 @@ export const copyToClipboard = async (text, options = {}) => {
             }
           });
         } else {
-          // 静默失败，不显示错误提示（避免影响用户体验）
           uni.showToast({
             title: failMsg,
             icon: 'none',
@@ -193,8 +188,135 @@ export const getClipboardData = () => {
   });
 };
 
+/**
+ * 选择图片（带隐私授权处理）
+ * 在微信小程序中，使用 chooseMedia（chooseImage 已废弃）选择图片需要用户同意隐私协议
+ * 
+ * 注意：从2026年起，App.vue 中已注册全局 wx.onNeedPrivacyAuthorization 处理器
+ * 当调用隐私相关 API 时会自动弹出隐私协议弹窗
+ * 此函数作为额外保障，处理隐私协议未正确触发的边界情况
+ * 
+ * chooseMedia 返回格式与 chooseImage 不同：
+ * - chooseMedia: { tempFiles: [{ tempFilePath, size, ... }] }
+ * - chooseImage: { tempFilePaths: [...], tempFiles: [{ path, size }] }
+ * 此函数会统一返回 chooseImage 兼容格式，方便调用方使用
+ * 
+ * @param {Object} options - 选择图片参数
+ * @param {number} options.count - 最多选择图片数量，默认1
+ * @param {string[]} options.sizeType - 压缩方式，默认['compressed']
+ * @param {string[]} options.sourceType - 来源，默认['album', 'camera']
+ * @returns {Promise<Object>} - 兼容 chooseImage 格式的结果 { tempFilePaths, tempFiles }
+ */
+export const chooseImageWithPrivacy = async (options = {}) => {
+  const count = options.count || 1;
+  const sizeType = options.sizeType || ['compressed'];
+  const sourceType = options.sourceType || ['album', 'camera'];
+
+  // 将 sourceType 映射为 chooseMedia 的 mediaType
+  // chooseMedia 的 mediaType: ['image', 'video', 'mix']
+  const mediaType = ['image'];
+
+  return new Promise((resolve) => {
+    // #ifdef MP-WEIXIN
+    // 优先使用 wx.chooseMedia（微信推荐，不触发 requiredPrivateInfos 校验）
+    if (wx.chooseMedia) {
+      wx.chooseMedia({
+        count,
+        mediaType,
+        sourceType,
+        sizeType,
+        success: (res) => {
+          // 将 chooseMedia 格式转换为 chooseImage 兼容格式
+          const tempFilePaths = res.tempFiles.map(f => f.tempFilePath);
+          const tempFiles = res.tempFiles.map(f => ({
+            path: f.tempFilePath,
+            tempFilePath: f.tempFilePath,
+            size: f.size
+          }));
+          resolve({ tempFilePaths, tempFiles });
+        },
+        fail: (err) => {
+          // 如果是隐私协议相关错误，显示提示
+          const isPrivacyError = err.errMsg && (
+            err.errMsg.includes('privacy agreement') ||
+            err.errMsg.includes('scope is not declared')
+          );
+          if (isPrivacyError) {
+            console.warn('[chooseImageWithPrivacy] 隐私协议错误:', err.errMsg);
+            // 尝试通过全局弹窗处理
+            if (privacyAgreementRef) {
+              privacyAgreementRef.show({
+                privacyContractName: '《小程序隐私保护指引》',
+                privacyItems: ['我们需要使用您的相册/相机权限，用于上传图片']
+              }).then(agreed => {
+                if (agreed) {
+                  // 用户同意后重试
+                  wx.chooseMedia({
+                    count,
+                    mediaType,
+                    sourceType,
+                    sizeType,
+                    success: (retryRes) => {
+                      const tempFilePaths2 = retryRes.tempFiles.map(f => f.tempFilePath);
+                      const tempFiles2 = retryRes.tempFiles.map(f => ({
+                        path: f.tempFilePath,
+                        tempFilePath: f.tempFilePath,
+                        size: f.size
+                      }));
+                      resolve({ tempFilePaths: tempFilePaths2, tempFiles: tempFiles2 });
+                    },
+                    fail: (retryErr) => resolve({ errMsg: retryErr.errMsg || 'chooseMedia:fail' })
+                  });
+                } else {
+                  // 用户拒绝隐私协议，静默返回（App.vue全局处理器已弹过窗）
+                  resolve({ errMsg: 'chooseImage:fail privacy denied' });
+                }
+              });
+            } else {
+              // 没有弹窗引用时，静默返回（App.vue全局处理器会处理）
+              resolve({ errMsg: 'chooseImage:fail privacy denied' });
+            }
+          } else {
+            // 用户取消或其他错误
+            resolve({ errMsg: err.errMsg || 'chooseMedia:fail' });
+          }
+        }
+      });
+    } else {
+      // 降级到 uni.chooseImage（旧版本微信基础库）
+      uni.chooseImage({
+        count,
+        sizeType,
+        sourceType,
+        success: (res) => resolve(res),
+        fail: (err) => {
+          const isPrivacyError = err.errMsg && (
+            err.errMsg.includes('privacy agreement') ||
+            err.errMsg.includes('scope is not declared')
+          );
+          if (isPrivacyError) {
+            // 静默返回，App.vue全局处理器会处理隐私弹窗
+          }
+          resolve({ errMsg: err.errMsg || 'chooseImage:fail' });
+        }
+      });
+    }
+    // #endif
+    // #ifndef MP-WEIXIN
+    uni.chooseImage({
+      count,
+      sizeType,
+      sourceType,
+      success: (res) => resolve(res),
+      fail: (err) => resolve({ errMsg: err.errMsg || 'chooseImage:fail' })
+    });
+    // #endif
+  });
+};
+
 export default {
   copyToClipboard,
   getClipboardData,
-  setPrivacyAgreementRef
+  setPrivacyAgreementRef,
+  chooseImageWithPrivacy
 };

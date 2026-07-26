@@ -290,15 +290,18 @@ class Order {
     if (order.status !== 'paid') throw new Error('订单未支付');
 
     const now = new Date();
-    const membershipEnd = new Date(now.getTime() + order.duration_days * 24 * 60 * 60 * 1000);
+
+    // 先激活用户会员（内部会正确处理续费：从现有到期时间延长）
+    const activateResult = await Membership.activateMembership(order.user_id, order.card_type_id, order.final_price);
+
+    // 使用 Membership.activateMembership 返回的实际到期时间
+    // 对于续费，到期时间 = 现有到期时间 + duration_days；新开通则 = now + duration_days
+    const membershipEnd = activateResult.expireAt || new Date(now.getTime() + order.duration_days * 24 * 60 * 60 * 1000);
 
     await this.updateOrderStatus(orderId, 'active', {
       membershipStart: now,
       membershipEnd
     });
-
-    // 激活用户会员
-    await Membership.activateMembership(order.user_id, order.card_type_id, order.final_price);
 
     return { membershipStart: now, membershipEnd };
   }

@@ -11,6 +11,8 @@ router.post('/card-types', auth, adminAuth, membershipController.adminCreateCard
 router.put('/card-types/:id', auth, adminAuth, membershipController.adminUpdateCardType);
 router.delete('/card-types/:id', auth, adminAuth, membershipController.adminDeleteCardType);
 router.post('/card-types/sync-goods', auth, adminAuth, membershipController.adminSyncVirtualPayGoods);
+router.post('/card-types/publish-goods', auth, adminAuth, membershipController.adminPublishVirtualPayGoods);
+router.post('/card-types/:id/auto-product-id', auth, adminAuth, membershipController.adminAutoGenerateProductId);
 
 // 折扣码管理
 router.get('/discounts', auth, adminAuth, membershipController.adminGetDiscounts);
@@ -39,6 +41,7 @@ router.put('/orders/:orderId/status', auth, adminAuth, membershipController.admi
 router.post('/orders/:orderId/refund', auth, adminAuth, membershipController.adminRefundOrder);
 router.post('/orders/:orderId/reject-refund', auth, adminAuth, membershipController.adminRejectRefund);
 router.post('/orders/:orderId/activate', auth, adminAuth, membershipController.adminActivateOrder);
+router.post('/orders/:orderId/query-wx-order', auth, adminAuth, membershipController.adminQueryVirtualPayOrder);
 router.delete('/orders/:orderId', auth, adminAuth, membershipController.adminDeleteOrder);
 
 // 会员订阅管理

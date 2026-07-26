@@ -59,6 +59,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue';
 import { checkUserContent } from '@/utils/contentSecurity.js';
+import { chooseImageWithPrivacy } from '@/utils/clipboard.js';
 
 // 主题状态
 const isDarkMode = ref(false);
@@ -93,13 +94,13 @@ const selectType = (id) => {
 };
 
 // 选择图片
-const chooseImage = () => {
-  uni.chooseImage({
-    count: 3 - images.value.length,
-    success: (res) => {
-      images.value = [...images.value, ...res.tempFilePaths];
-    }
+const chooseImage = async () => {
+  const result = await chooseImageWithPrivacy({
+    count: 3 - images.value.length
   });
+  if (result && result.tempFilePaths) {
+    images.value = [...images.value, ...result.tempFilePaths];
+  }
 };
 
 // 移除图片

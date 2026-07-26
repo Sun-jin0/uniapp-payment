@@ -90,27 +90,36 @@ export default {
     })
   },
 
-  // 取消订单
-  cancelOrder: (orderNo) => {
+  // 确认虚拟支付结果（wx.requestVirtualPayment 成功后调用）
+  confirmVirtualPay: (orderNo) => {
     return request({
-      url: `/membership/cancel-order/${orderNo}`,
+      url: '/membership/virtual-pay/confirm',
+      method: 'POST',
+      data: { orderNo }
+    })
+  },
+
+  // 取消订单（统一使用数据库 ID）
+  cancelOrder: (orderId) => {
+    return request({
+      url: `/membership/cancel-order/${orderId}`,
       method: 'POST'
     })
   },
 
-  // 申请退款
-  refundOrder: (orderNo, refundReason) => {
+  // 申请退款（统一使用数据库 ID）
+  refundOrder: (orderId, refundReason) => {
     return request({
-      url: `/membership/refund-order/${orderNo}`,
+      url: `/membership/refund-order/${orderId}`,
       method: 'POST',
       data: { reason: refundReason }
     })
   },
 
-  // 删除订单
-  deleteOrder: (orderNo) => {
+  // 删除订单（统一使用数据库 ID）
+  deleteOrder: (orderId) => {
     return request({
-      url: `/membership/orders/${orderNo}`,
+      url: `/membership/orders/${orderId}`,
       method: 'DELETE'
     })
   },

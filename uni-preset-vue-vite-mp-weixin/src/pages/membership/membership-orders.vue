@@ -98,6 +98,7 @@
 
 <script setup>
 import { ref, onMounted, computed } from 'vue';
+import { onShow } from '@dcloudio/uni-app';
 import membershipApi from '@/api/membership.js';
 
 const isDarkMode = ref(false);
@@ -186,7 +187,8 @@ const deleteOrder = async (item) => {
     success: async (r) => {
       if (!r.confirm) return;
       try {
-        const res = await membershipApi.deleteOrder(item.order_no);
+        // 统一使用数据库 ID（与管理端一致）
+        const res = await membershipApi.deleteOrder(item.id);
         if (res.code === 0) {
           uni.showToast({ title: '已删除', icon: 'success' });
           loadOrders();
@@ -208,7 +210,8 @@ const refundOrder = async (item) => {
     success: async (r) => {
       if (!r.confirm || !r.content) return;
       try {
-        const res = await membershipApi.refundOrder(item.order_no, r.content);
+        // 统一使用数据库 ID（与管理端一致）
+        const res = await membershipApi.refundOrder(item.id, r.content);
         if (res.code === 0) {
           uni.showToast({ title: '退款申请已提交，请等待审核', icon: 'none' });
           loadOrders();
@@ -282,12 +285,23 @@ const payOrder = async (item) => {
       signature: signRes.data.signature,
       mode: signRes.data.mode,
       success: () => {
-        uni.showToast({ title: '支付成功', icon: 'success' });
-        setTimeout(() => loadOrders(), 1500);
+        // 支付成功，主动通知后端确认支付结果并激活会员
+        confirmPayment(item.order_no);
       },
       fail: (err) => {
+        console.error('虚拟支付失败:', err);
         if (err.errCode === -2) {
           uni.showToast({ title: '支付已取消', icon: 'none' });
+        } else if (err.errCode === -15012) {
+          // ORDER_CLOSED: 订单已关闭，需要重新获取签名重试
+          uni.showToast({ title: '订单已关闭，正在重新发起...', icon: 'none', duration: 2000 });
+          setTimeout(() => retryPay(item), 2000);
+        } else if (err.errCode === -15014) {
+          uni.showToast({ title: '道具刚创建，请等待几分钟后重试', icon: 'none', duration: 3000 });
+        } else if (err.errCode === -15013) {
+          uni.showToast({ title: '道具价格不匹配，请重新下单', icon: 'none', duration: 3000 });
+        } else if (err.errCode === -15005) {
+          uni.showToast({ title: '支付签名无效，请联系管理员', icon: 'none', duration: 3000 });
         } else {
           uni.showToast({ title: err.errMsg || '支付失败', icon: 'none' });
         }
@@ -306,6 +320,86 @@ const payOrder = async (item) => {
   // #endif
 };
 
+// 重新发起支付（ORDER_CLOSED 时后端会自动生成新的 outTradeNo）
+const retryPay = async (item) => {
+  // #ifdef MP-WEIXIN
+  try {
+    uni.showLoading({ title: '重新发起支付...' });
+    const loginRes = await new Promise((resolve, reject) => {
+      uni.login({
+        provider: 'weixin',
+        success: resolve,
+        fail: reject
+      });
+    });
+
+    const signRes = await membershipApi.getVirtualPaySign({
+      orderNo: item.order_no,
+      code: loginRes.code
+    });
+
+    uni.hideLoading();
+
+    if (signRes.code !== 0) {
+      uni.showToast({ title: signRes.message || '获取支付参数失败', icon: 'none' });
+      return;
+    }
+
+    wx.requestVirtualPayment({
+      signData: signRes.data.signData,
+      paySig: signRes.data.paySig,
+      signature: signRes.data.signature,
+      mode: signRes.data.mode,
+      success: () => {
+        confirmPayment(item.order_no);
+      },
+      fail: (err) => {
+        console.error('重试支付失败:', err);
+        if (err.errCode === -15012) {
+          uni.showToast({ title: '请取消旧订单，重新下单购买', icon: 'none', duration: 3000 });
+        } else if (err.errCode === -15013) {
+          uni.showToast({ title: '道具价格不匹配，请重新下单', icon: 'none', duration: 3000 });
+        } else {
+          uni.showToast({ title: err.errMsg || '支付失败', icon: 'none' });
+        }
+      }
+    });
+  } catch (e) {
+    uni.hideLoading();
+    console.error('retryPay error:', e);
+    uni.showToast({ title: '支付失败，请重新下单', icon: 'none', duration: 3000 });
+  }
+  // #endif
+};
+
+// 确认支付结果并激活会员
+const confirmPayment = async (orderNo) => {
+  try {
+    const confirmRes = await membershipApi.confirmVirtualPay(orderNo);
+    if (confirmRes.code === 0) {
+      uni.showToast({ title: '支付成功，会员已激活', icon: 'success' });
+      // 立即刷新数据，不延迟
+      await Promise.all([loadOrders(), loadMembership()]);
+      // 如果后端返回了最新会员信息，直接使用
+      if (confirmRes.data?.membership) {
+        membership.value = confirmRes.data.membership;
+      }
+    } else {
+      uni.showToast({ title: confirmRes.message || '支付确认中，请稍后查看', icon: 'none' });
+      // 延迟重试刷新
+      setTimeout(async () => {
+        await Promise.all([loadOrders(), loadMembership()]);
+      }, 2000);
+    }
+  } catch (e) {
+    console.error('confirmPayment error:', e);
+    uni.showToast({ title: '支付处理中，请稍后查看', icon: 'none' });
+    setTimeout(async () => {
+      await Promise.all([loadOrders(), loadMembership()]);
+    }, 2000);
+  }
+};
+
 const cancelOrder = async (item) => {
   uni.showModal({
     title: '确认取消',
@@ -313,7 +407,8 @@ const cancelOrder = async (item) => {
     success: async (r) => {
       if (!r.confirm) return;
       try {
-        const res = await membershipApi.cancelOrder(item.order_no);
+        // 统一使用数据库 ID（与管理端一致）
+        const res = await membershipApi.cancelOrder(item.id);
         if (res.code === 0) {
           uni.showToast({ title: '已取消', icon: 'success' });
           loadOrders();
@@ -337,6 +432,12 @@ onMounted(() => {
   loadMembership();
   const currentTheme = uni.getStorageSync('themeMode') || 'light';
   isDarkMode.value = currentTheme === 'dark';
+});
+
+// 从其他页面返回时刷新数据（如从支付页返回）
+onShow(() => {
+  loadOrders();
+  loadMembership();
 });
 </script>
 

@@ -522,6 +522,8 @@ Object.assign(adminApi, {
   updateCardType: (id, data) => service.put(`/admin/membership/card-types/${id}`, data),
   deleteCardType: (id) => service.delete(`/admin/membership/card-types/${id}`),
   syncVirtualPayGoods: () => service.post('/admin/membership/card-types/sync-goods'),
+  publishVirtualPayGoods: () => service.post('/admin/membership/card-types/publish-goods'),
+  autoGenerateProductId: (id) => service.post(`/admin/membership/card-types/${id}/auto-product-id`),
 
   getActivationCodes: () => service.get('/admin/membership/activation-codes'),
   createActivationCode: (data) => service.post('/admin/membership/activation-codes', data),
@@ -540,11 +542,12 @@ Object.assign(adminApi, {
   deleteGlobalDiscount: (id) => service.delete(`/admin/membership/global-discounts/${id}`),
 
   getMembershipOrders: (params) => service.get('/admin/membership/orders', { params }),
-  getMembershipOrderDetail: (orderNo) => service.get(`/admin/membership/orders/${orderNo}`),
-  updateMembershipOrderStatus: (orderNo, status) => service.put(`/admin/membership/orders/${orderNo}/status`, { status }),
-  refundMembershipOrder: (orderNo) => service.post(`/admin/membership/orders/${orderNo}/refund`),
-  rejectMembershipOrder: (orderNo, reason) => service.post(`/admin/membership/orders/${orderNo}/reject-refund`, { reason }),
-  deleteMembershipOrder: (orderNo) => service.delete(`/admin/membership/orders/${orderNo}`),
+  getMembershipOrderDetail: (orderId) => service.get(`/admin/membership/orders/${orderId}`),
+  updateMembershipOrderStatus: (orderId, status) => service.put(`/admin/membership/orders/${orderId}/status`, { status }),
+  refundMembershipOrder: (orderId) => service.post(`/admin/membership/orders/${orderId}/refund`),
+  rejectMembershipOrder: (orderId, reason) => service.post(`/admin/membership/orders/${orderId}/reject-refund`, { reason }),
+  queryWxOrder: (orderId) => service.post(`/admin/membership/orders/${orderId}/query-wx-order`),
+  deleteMembershipOrder: (orderId) => service.delete(`/admin/membership/orders/${orderId}`),
 
   getMemberships: (params) => service.get('/admin/membership/memberships', { params }),
   adjustMembership: (userId, data) => service.post(`/admin/membership/memberships/${userId}/adjust`, data),

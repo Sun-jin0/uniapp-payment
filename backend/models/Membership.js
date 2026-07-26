@@ -53,6 +53,12 @@ class Membership {
   static async createCardType(data) {
     const durationDays = data.duration_days === null || data.duration_days === undefined || Number.isNaN(data.duration_days) || data.duration_days === '' ? null : (parseInt(data.duration_days) === 0 ? null : parseInt(data.duration_days));
 
+    // 自动生成 product_id：未提供时基于 card_key 生成 hy_${card_key}
+    let productId = data.product_id || null;
+    if (!productId && data.card_key) {
+      productId = `hy_${data.card_key}`;
+    }
+
     const [result] = await pool.query(
       `INSERT INTO membership_card_types (card_key, display_name, price, original_price, duration_days, description, enabled, sort_order, product_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
@@ -64,7 +70,7 @@ class Membership {
         data.description || '',
         data.enabled !== undefined ? data.enabled : 1,
         data.sort_order || 0,
-        data.product_id || null
+        productId
       ]
     );
     return result.insertId;
@@ -107,6 +113,18 @@ class Membership {
   static async deleteCardType(id) {
     await pool.query(`DELETE FROM membership_card_types WHERE id = ?`, [id]);
     return true;
+  }
+
+  /**
+   * 更新会员卡虚拟支付状态
+   * @param {number} id - 卡类型ID
+   * @param {string} status - 状态: none/uploaded/published/failed
+   */
+  static async updateCardTypeVirtualPayStatus(id, status) {
+    await pool.query(
+      'UPDATE membership_card_types SET virtual_pay_status = ?, updated_at = NOW() WHERE id = ?',
+      [status, id]
+    );
   }
 
   /**
@@ -569,6 +587,7 @@ class Membership {
           original_price DECIMAL(10,2) NOT NULL DEFAULT 0 COMMENT '原价',
           duration_days INT NOT NULL DEFAULT 30 COMMENT '有效期天数',
           product_id VARCHAR(64) DEFAULT NULL COMMENT '微信虚拟支付道具ID',
+          virtual_pay_status VARCHAR(20) DEFAULT 'none' COMMENT '虚拟支付状态: none/uploaded/published/failed',
           enabled TINYINT(1) DEFAULT 1 COMMENT '是否启用',
           sort_order INT DEFAULT 0 COMMENT '排序',
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -832,6 +851,37 @@ class Membership {
         await pool.query(`ALTER TABLE user_memberships MODIFY COLUMN expire_at DATETIME DEFAULT NULL COMMENT '到期时间（null表示永久）'`);
       } catch (e) {
         // 忽略可能的错误
+      }
+
+      // 兼容升级：添加虚拟支付状态字段
+      try {
+        await pool.query(`ALTER TABLE membership_card_types ADD COLUMN virtual_pay_status VARCHAR(20) DEFAULT 'none' COMMENT '虚拟支付状态: none/uploaded/published/failed' AFTER product_id`);
+      } catch (e) {
+        // 字段已存在则忽略
+      }
+
+      // 兼容升级：为已有卡自动生成 product_id
+      try {
+        const [cardsWithoutPid] = await pool.query(`SELECT id, card_key FROM membership_card_types WHERE product_id IS NULL AND card_key IS NOT NULL`);
+        for (const card of cardsWithoutPid) {
+          const newPid = `hy_${card.card_key}`;
+          await pool.query(`UPDATE membership_card_types SET product_id = ? WHERE id = ?`, [newPid, card.id]);
+          console.log(`[会员系统] 自动生成product_id: card_key=${card.card_key}, product_id=${newPid}`);
+        }
+      } catch (e) {
+        // 忽略错误
+      }
+
+      // 兼容升级：订单表添加微信退款相关字段
+      try {
+        await pool.query(`ALTER TABLE membership_orders ADD COLUMN wx_refund_order_id VARCHAR(64) DEFAULT NULL COMMENT '微信退款单号' AFTER payment_transaction_id`);
+      } catch (e) {
+        // 字段已存在则忽略
+      }
+      try {
+        await pool.query(`ALTER TABLE membership_orders ADD COLUMN wx_left_fee INT DEFAULT NULL COMMENT '微信订单剩余金额(分)' AFTER wx_refund_order_id`);
+      } catch (e) {
+        // 字段已存在则忽略
       }
 
       console.log('会员系统数据表初始化完成');

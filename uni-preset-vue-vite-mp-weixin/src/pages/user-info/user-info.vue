@@ -133,6 +133,7 @@ import { checkTextContent } from '@/utils/contentSecurity.js';
 import { BASE_URL } from '@/api/request.js';
 import { getHmacKey } from '@/utils/keyObfuscation.js';
 import CryptoJS from 'crypto-js';
+import { chooseImageWithPrivacy } from '@/utils/clipboard.js';
 
 const instance = getCurrentInstance();
 
@@ -143,9 +144,9 @@ const getFullAvatarUrl = (avatar) => {
   if (avatar.startsWith('http://') || avatar.startsWith('https://')) {
     return avatar;
   }
-  // 如果是相对路径且BASE_URL是代理地址，用生产域名拼接
+  // 如果是相对路径且BASE_URL是代理地址，用本地后端拼接
   if (BASE_URL.startsWith('/')) {
-    return 'https://yizhansa.cn/api' + (avatar.startsWith('/') ? avatar : '/' + avatar);
+    return '/api' + (avatar.startsWith('/') ? avatar : '/' + avatar);
   }
   // 否则拼接完整URL
   return BASE_URL + (avatar.startsWith('/') ? avatar : '/' + avatar);
@@ -199,38 +200,19 @@ const loadUserInfo = async () => {
   }
 };
 
-// 选择头像（小程序需先授权隐私协议）
-const chooseAvatar = () => {
-  // #ifdef MP-WEIXIN
-  // 微信小程序隐私协议授权：先检查是否需要授权
-  if (typeof wx !== 'undefined' && wx.requirePrivacyAuthorize) {
-    wx.requirePrivacyAuthorize({
-      success: () => {
-        doChooseImage();
-      },
-      fail: () => {
-        uni.showToast({ title: '需要同意隐私协议才能选择图片', icon: 'none' });
-      }
-    });
-    return;
-  }
-  // #endif
-  doChooseImage();
-};
-
-const doChooseImage = () => {
-  uni.chooseImage({
+// 选择头像（统一使用 chooseImageWithPrivacy 处理隐私授权）
+const chooseAvatar = async () => {
+  const result = await chooseImageWithPrivacy({
     count: 1,
     sizeType: ['compressed'],
-    sourceType: ['album', 'camera'],
-    success: (res) => {
-      // 上传头像
-      uploadAvatar(res.tempFilePaths[0]);
-    },
-    fail: (err) => {
-      console.log('选择图片取消或失败:', err);
-    }
+    sourceType: ['album', 'camera']
   });
+  // chooseImageWithPrivacy 成功返回 { tempFilePaths, tempFiles } 格式
+  if (result && result.tempFilePaths && result.tempFilePaths.length > 0) {
+    uploadAvatar(result.tempFilePaths[0]);
+  } else if (result && result.errMsg && !result.errMsg.includes('cancel')) {
+    console.log('选择图片失败:', result.errMsg || result);
+  }
 };
 
 // 获取上传URL（兼容H5代理和小程序直连）

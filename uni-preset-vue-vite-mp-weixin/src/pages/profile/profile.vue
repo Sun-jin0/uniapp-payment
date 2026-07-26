@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <view class="container" :class="{ 'dark-mode': isDarkMode }">
     <view class="scroll-content">
       <!-- 未登录状态 -->
@@ -262,8 +262,9 @@ const loadUserInfo = async () => {
 	      const avatarSrc = localAvatar || serverAvatar;
 	      // 确保头像URL是完整的
 	      if (avatarSrc && !avatarSrc.startsWith('http')) {
-	        userAvatar.value = 'https://yizhansa.cn/api' + (avatarSrc.startsWith('/') ? avatarSrc : '/' + avatarSrc);
-	      } else {
+		        const baseUrl = import.meta.env.DEV ? '/api' : 'https://yizhansa.cn/api';
+		        userAvatar.value = baseUrl + (avatarSrc.startsWith('/') ? avatarSrc : '/' + avatarSrc);
+		      } else {
 	        userAvatar.value = avatarSrc || '';
 	      }
       

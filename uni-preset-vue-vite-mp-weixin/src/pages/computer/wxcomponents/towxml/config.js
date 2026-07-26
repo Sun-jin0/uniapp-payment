@@ -1,9 +1,9 @@
 module.exports = {
     // LaTex公式、yuml解析服务架设参见 https://github.com/sbfkcel/markdown-server
 
-    // 数学公式解析API（生产服务器）
+    // 数学公式解析API（开发模式使用本地代理，生产使用线上地址）
     latex:{
-        api:'https://yizhansa.cn/latex?tex'
+        api: (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.DEV) ? '/latex?tex' : 'https://yizhansa.cn/latex?tex'
     },
 
     // yuml图解析APPI

@@ -289,8 +289,8 @@ const createAndPay = async () => {
       signature: signRes.data.signature,
       mode: signRes.data.mode,
       success: () => {
-        // 虚拟支付前端success只表示用户点击了支付，需轮询确认最终结果
-        checkPayStatus(orderNo);
+        // 支付成功，主动通知后端确认支付结果并激活会员
+        confirmPayment(orderNo);
       },
       fail: (err) => {
         console.error('虚拟支付失败:', err);
@@ -300,6 +300,16 @@ const createAndPay = async () => {
           uni.showToast({ title: '支付被风控拦截，请联系客服', icon: 'none' });
         } else if (err.errCode === -15011) {
           uni.showToast({ title: '当前环境不支持虚拟支付，请使用正式版', icon: 'none' });
+        } else if (err.errCode === -15012) {
+          // ORDER_CLOSED: 订单已关闭，需要重新获取签名重试
+          uni.showToast({ title: '订单已关闭，正在重新发起...', icon: 'none', duration: 2000 });
+          setTimeout(() => retryVirtualPay(orderNo), 2000);
+        } else if (err.errCode === -15014) {
+          uni.showToast({ title: '道具刚创建，请等待几分钟后重试', icon: 'none', duration: 3000 });
+        } else if (err.errCode === -15013) {
+          uni.showToast({ title: '道具价格不匹配，请重新下单', icon: 'none', duration: 3000 });
+        } else if (err.errCode === -15005) {
+          uni.showToast({ title: '支付签名无效，请联系管理员检查配置', icon: 'none', duration: 3000 });
         } else {
           uni.showToast({ title: err.errMsg || '支付失败', icon: 'none' });
         }
@@ -329,15 +339,36 @@ const createAndPay = async () => {
   }
 };
 
-// 检查支付状态并显示结果
+// 确认支付结果并激活会员（前端驱动）
+// wx.requestVirtualPayment 成功后，主动通知后端确认支付并激活会员
+const confirmPayment = async (orderNo) => {
+  try {
+    const confirmRes = await membershipApi.confirmVirtualPay(orderNo);
+    if (confirmRes.code === 0) {
+      payResult.value = {
+        orderNo: confirmRes.data.orderNo,
+        status: 'active',
+        membershipEnd: confirmRes.data.membershipEnd
+      };
+      showPayResult.value = true;
+      loading.value = false;
+    } else {
+      // 确认失败，回退到轮询方式
+      console.warn('确认支付失败，回退到轮询查询:', confirmRes.message);
+      checkPayStatus(orderNo);
+    }
+  } catch (e) {
+    console.error('confirmPayment error:', e);
+    // 确认接口异常，回退到轮询方式
+    checkPayStatus(orderNo);
+  }
+};
+
+// 轮询检查支付状态（回退方案）
 const checkPayStatus = async (orderNo) => {
   try {
-    // 轮询查询订单状态（最多10次，每次1.5秒，虚拟支付回调可能有延迟）
     for (let i = 0; i < 10; i++) {
       await new Promise(resolve => setTimeout(resolve, 1500));
-      const res = await membershipApi.getMyOrders({ status: 'active', page: 1, pageSize: 1 });
-
-      // 查询最新订单状态
       const orderRes = await membershipApi.getMyOrders({ page: 1, pageSize: 1 });
       if (orderRes.code === 0 && orderRes.data.list.length > 0) {
         const order = orderRes.data.list.find(o => o.order_no === orderNo);
@@ -359,6 +390,60 @@ const checkPayStatus = async (orderNo) => {
     uni.showToast({ title: '支付处理中，请稍后查看', icon: 'none' });
   }
   loading.value = false;
+};
+
+// ORDER_CLOSED 时重新获取签名并重试支付
+const retryVirtualPay = async (orderNo) => {
+  // #ifdef MP-WEIXIN
+  try {
+    uni.showLoading({ title: '重新发起支付...' });
+    const loginRes = await new Promise((resolve, reject) => {
+      uni.login({
+        provider: 'weixin',
+        success: resolve,
+        fail: reject
+      });
+    });
+
+    const signRes = await membershipApi.getVirtualPaySign({
+      orderNo,
+      code: loginRes.code
+    });
+
+    uni.hideLoading();
+
+    if (signRes.code !== 0) {
+      uni.showToast({ title: signRes.message || '获取支付参数失败', icon: 'none' });
+      return;
+    }
+
+    wx.requestVirtualPayment({
+      signData: signRes.data.signData,
+      paySig: signRes.data.paySig,
+      signature: signRes.data.signature,
+      mode: signRes.data.mode,
+      success: () => {
+        confirmPayment(orderNo);
+      },
+      fail: (err) => {
+        console.error('重试支付失败:', err);
+        if (err.errCode === -15012) {
+          uni.showToast({ title: '请取消旧订单，重新下单购买', icon: 'none', duration: 3000 });
+        } else if (err.errCode === -15013) {
+          uni.showToast({ title: '道具价格不匹配，请重新下单', icon: 'none', duration: 3000 });
+        } else {
+          uni.showToast({ title: err.errMsg || '支付失败', icon: 'none' });
+        }
+        loading.value = false;
+      }
+    });
+  } catch (e) {
+    uni.hideLoading();
+    console.error('retryVirtualPay error:', e);
+    uni.showToast({ title: '支付失败，请重新下单', icon: 'none', duration: 3000 });
+    loading.value = false;
+  }
+  // #endif
 };
 
 const goBack = () => {

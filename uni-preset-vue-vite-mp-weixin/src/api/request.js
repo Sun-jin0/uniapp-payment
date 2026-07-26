@@ -1,4 +1,13 @@
-const getBaseUrl = () => 'https://yizhansa.cn/api';
+const getBaseUrl = () => {
+  // H5开发模式使用 /api 代理到服务器后端，其他环境使用生产地址
+  // #ifdef H5
+  if (import.meta.env.DEV) {
+    return '/api';
+  }
+  // #endif
+  // 微信小程序统一使用生产服务器地址
+  return 'https://yizhansa.cn/api';
+};
 
 export const BASE_URL = getBaseUrl();
 

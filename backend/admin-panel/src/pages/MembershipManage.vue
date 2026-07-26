@@ -23,7 +23,7 @@
       </el-col>
       <el-col :span="6">
         <el-card shadow="never" class="stat-card revenue">
-          <div class="stat-value">¥{{ (stats.totalRevenue || 0).toFixed(2) }}</div>
+          <div class="stat-value">¥{{ Number(stats.totalRevenue || 0).toFixed(2) }}</div>
           <div class="stat-label">总收入</div>
         </el-card>
       </el-col>
@@ -55,9 +55,12 @@
 
       <!-- 会员卡 -->
       <div v-if="activeTab === 'cards'">
-        <div style="margin-bottom: 12px; display: flex; justify-content: flex-end;">
+        <div style="margin-bottom: 12px; display: flex; justify-content: flex-end; gap: 8px;">
           <el-button type="warning" size="small" @click="syncGoods" :loading="syncLoading">
             🔄 同步道具到微信虚拟支付
+          </el-button>
+          <el-button type="success" size="small" @click="publishGoods" :loading="publishLoading">
+            📤 发布道具
           </el-button>
         </div>
         <el-table :data="cardTypes" border stripe>
@@ -73,10 +76,20 @@
             <template #default="{ row }">{{ row.duration_days ? row.duration_days + '天' : '永久' }}</template>
           </el-table-column>
           <el-table-column prop="description" label="描述" show-overflow-tooltip />
-          <el-table-column prop="product_id" label="道具ID" width="140">
+          <el-table-column prop="product_id" label="道具ID" width="180">
             <template #default="{ row }">
-              <el-tag v-if="row.product_id" type="success" size="small">{{ row.product_id }}</el-tag>
-              <el-tag v-else type="info" size="small">未配置</el-tag>
+              <div style="display:flex; align-items:center; gap:4px;">
+                <el-tag v-if="row.product_id" type="success" size="small">{{ row.product_id }}</el-tag>
+                <el-tag v-else type="info" size="small">未配置</el-tag>
+                <el-button v-if="!row.product_id" link type="primary" size="small" @click="autoGenProductId(row)">自动生成</el-button>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column prop="virtual_pay_status" label="支付状态" width="100">
+            <template #default="{ row }">
+              <el-tag :type="getVpStatusType(row.virtual_pay_status)" size="small">
+                {{ getVpStatusText(row.virtual_pay_status) }}
+              </el-tag>
             </template>
           </el-table-column>
           <el-table-column prop="enabled" label="状态" width="100">
@@ -298,8 +311,13 @@
           <span class="form-tip">0 表示永久</span>
         </el-form-item>
         <el-form-item label="虚拟支付道具ID">
-          <el-input v-model="cardForm.product_id" placeholder="在微信虚拟支付后台配置的productId" />
-          <div class="form-tip">每种会员卡对应一个productId，如 vip_monthly、vip_yearly</div>
+          <div style="display:flex; gap:8px; width:100%;">
+            <el-input v-model="cardForm.product_id" placeholder="如 hy_monthly" style="flex:1;" />
+            <el-button size="small" @click="cardForm.product_id = cardForm.card_key ? `hy_${cardForm.card_key}` : ''">
+              自动生成
+            </el-button>
+          </div>
+          <div class="form-tip">格式: hy_{card_key}，新建卡时会自动生成，同步到微信后不可修改</div>
         </el-form-item>
         <el-form-item label="描述">
           <el-input v-model="cardForm.description" type="textarea" />
@@ -439,7 +457,6 @@ import { adminApi } from '@/api'
 
 const activeTab = ref('cards')
 const loading = ref(false)
-const syncLoading = ref(false)
 
 // 数据
 const stats = ref({})
@@ -463,6 +480,9 @@ const settings = ref({
   renewal_discount: 10,
   membership_banner_text: ''
 })
+
+const syncLoading = ref(false)
+const publishLoading = ref(false)
 
 // 弹窗
 const cardDialogVisible = ref(false)
@@ -678,28 +698,37 @@ const deleteCard = async (row) => {
   } catch (e) { if (e !== 'cancel') ElMessage.error('删除失败') }
 }
 
-// 同步道具到微信虚拟支付
+// 同步道具到微信虚拟支付（上传+发布）
 const syncGoods = async () => {
-  const cardsWithPid = cardTypes.value.filter(c => c.product_id && c.enabled === 1)
-  if (cardsWithPid.length === 0) {
-    ElMessage.warning('没有已启用且配置了道具ID的会员卡，请先编辑会员卡填写虚拟支付道具ID')
+  const enabledCards = cardTypes.value.filter(c => c.enabled === 1)
+  if (enabledCards.length === 0) {
+    ElMessage.warning('没有已启用的会员卡')
     return
   }
   try {
     await ElMessageBox.confirm(
-      `将 ${cardsWithPid.length} 个已启用的会员卡同步到微信虚拟支付平台，是否继续？`,
+      `将 ${enabledCards.length} 个已启用的会员卡同步到微信虚拟支付平台（上传+发布），是否继续？`,
       '同步道具',
       { type: 'warning' }
     )
     syncLoading.value = true
     const res = await adminApi.syncVirtualPayGoods()
     const data = res.data || {}
-    if (data.failed > 0) {
-      ElMessage.warning(`同步完成: ${data.success}成功, ${data.failed}失败`)
-      console.error('同步失败的道具:', data.errors)
+    const hasFailures = (data.uploadFailed > 0) || (data.publishFailed > 0)
+    if (hasFailures) {
+      let failMsg = ''
+      if (data.uploadErrors?.length) {
+        failMsg += '上传失败:\n' + data.uploadErrors.map(e => `${e.name}: ${e.error}`).join('\n')
+      }
+      if (data.publishErrors?.length) {
+        failMsg += '\n发布失败:\n' + data.publishErrors.map(e => `${e.name}: ${e.publishError}`).join('\n')
+      }
+      ElMessage.warning(`同步完成: ${data.uploaded}个上传成功, ${data.published}个发布成功`)
+      ElMessageBox.alert(failMsg, '失败详情', { type: 'error' })
     } else {
-      ElMessage.success(`同步成功: ${data.success}个道具已上传`)
+      ElMessage.success(`同步成功: ${data.uploaded}个上传, ${data.published}个发布`)
     }
+    loadCardTypes()
   } catch (e) {
     if (e !== 'cancel') {
       console.error('syncGoods error:', e)
@@ -708,6 +737,54 @@ const syncGoods = async () => {
   } finally {
     syncLoading.value = false
   }
+}
+
+// 发布道具到微信虚拟支付
+const publishGoods = async () => {
+  try {
+    await ElMessageBox.confirm(
+      '将已上传但未发布的道具发布到微信虚拟支付平台？发布后用户才能购买。',
+      '发布道具',
+      { type: 'info' }
+    )
+    publishLoading.value = true
+    const res = await adminApi.publishVirtualPayGoods()
+    const data = res.data || {}
+    if (data.failed > 0) {
+      ElMessage.warning(`发布完成: ${data.success}成功, ${data.failed}失败`)
+    } else {
+      ElMessage.success(`发布成功: ${data.success}个道具已发布`)
+    }
+    loadCardTypes()
+  } catch (e) {
+    if (e !== 'cancel') {
+      console.error('publishGoods error:', e)
+      ElMessage.error(e?.response?.data?.message || '发布失败')
+    }
+  } finally {
+    publishLoading.value = false
+  }
+}
+
+// 自动生成 product_id
+const autoGenProductId = async (row) => {
+  try {
+    const res = await adminApi.autoGenerateProductId(row.id)
+    ElMessage.success(`已生成: ${res.data?.product_id}`)
+    loadCardTypes()
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.message || '生成失败')
+  }
+}
+
+// 虚拟支付状态显示
+const getVpStatusType = (status) => {
+  const map = { none: 'info', uploaded: 'warning', published: 'success', failed: 'danger' }
+  return map[status] || 'info'
+}
+const getVpStatusText = (status) => {
+  const map = { none: '未同步', uploaded: '已上传', published: '已发布', failed: '失败' }
+  return map[status] || '未知'
 }
 
 // 激活码操作
@@ -825,7 +902,8 @@ const deleteDiscount = async (row) => {
 // 订单操作
 const viewOrder = async (row) => {
   try {
-    const res = await adminApi.getMembershipOrderDetail(row.order_no)
+    // 使用数据库 ID 查询订单详情（与小程序端保持一致）
+    const res = await adminApi.getMembershipOrderDetail(row.id)
     orderDetail.value = res.data
     orderDialogVisible.value = true
   } catch (e) { ElMessage.error('加载失败') }
@@ -833,16 +911,24 @@ const viewOrder = async (row) => {
 
 const approveRefund = async (row) => {
   try {
+    const isVirtualPay = row.payment_type === 'virtual'
+    const msg = isVirtualPay
+      ? `确定通过订单 ${row.order_no} 的退款申请吗？此订单为虚拟支付，将通过微信退款API退款并收回会员权益。`
+      : `确定通过订单 ${row.order_no} 的退款申请吗？通过后将收回该用户的会员权益。`
     await ElMessageBox.confirm(
-      `确定通过订单 ${row.order_no} 的退款申请吗？通过后将收回该用户的会员权益。`,
+      msg,
       '审核通过退款',
       { type: 'warning', confirmButtonText: '确认通过', cancelButtonText: '取消' }
     )
-    await adminApi.refundMembershipOrder(row.order_no)
+    if (isVirtualPay) {
+      ElMessage.info('正在通过微信退款API处理，请稍候...')
+    }
+    // 使用数据库 ID（与小程序端保持一致）
+    await adminApi.refundMembershipOrder(row.id)
     ElMessage.success('退款审核通过，会员权益已收回')
     loadOrders()
     loadStats()
-  } catch (e) { if (e !== 'cancel') ElMessage.error('操作失败') }
+  } catch (e) { if (e !== 'cancel') ElMessage.error(e?.response?.data?.message || '操作失败') }
 }
 
 const rejectRefund = async (row) => {
@@ -853,7 +939,8 @@ const rejectRefund = async (row) => {
       inputPlaceholder: '如：不符合退款条件',
       inputValidator: (val) => val ? true : '请输入驳回原因'
     })
-    await adminApi.rejectMembershipOrder(row.order_no, value)
+    // 使用数据库 ID（与小程序端保持一致）
+    await adminApi.rejectMembershipOrder(row.id, value)
     ElMessage.success('退款申请已驳回')
     loadOrders()
   } catch (e) { if (e !== 'cancel') ElMessage.error('操作失败') }
@@ -862,7 +949,8 @@ const rejectRefund = async (row) => {
 const deleteOrder = async (row) => {
   try {
     await ElMessageBox.confirm('确定删除该订单吗？', '提示', { type: 'warning' })
-    await adminApi.deleteMembershipOrder(row.order_no)
+    // 使用数据库 ID（与小程序端保持一致）
+    await adminApi.deleteMembershipOrder(row.id)
     ElMessage.success('删除成功')
     loadOrders()
     loadStats()

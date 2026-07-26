@@ -101,6 +101,30 @@ onMounted(() => {
   if (privacyAgreementRef.value) {
     setPrivacyAgreementRef(privacyAgreementRef.value);
   }
+
+  // 注册全局隐私授权处理器
+  // 当任何隐私相关API（chooseImage、clipboard等）被调用且用户未同意隐私协议时，自动弹出弹窗
+  // #ifdef MP-WEIXIN
+  if (wx.onNeedPrivacyAuthorization) {
+    wx.onNeedPrivacyAuthorization((resolve, eventInfo) => {
+      console.log('[隐私授权] 触发隐私授权请求:', eventInfo);
+      if (privacyAgreementRef.value) {
+        privacyAgreementRef.value.show({
+          privacyContractName: '《小程序隐私保护指引》'
+        }).then(agreed => {
+          if (agreed) {
+            resolve({ buttonAction: 'agree' });
+          } else {
+            resolve({ buttonAction: 'disagree' });
+          }
+        });
+      } else {
+        // 没有弹窗引用时，默认同意（避免阻塞）
+        resolve({ buttonAction: 'agree' });
+      }
+    });
+  }
+  // #endif
 });
 </script>
 
