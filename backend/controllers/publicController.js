@@ -2252,9 +2252,29 @@ exports.getBookChapters = async (req, res) => {
         ...c,
         doneCount: 0,
         correctCount: 0,
-        totalCount: c.question_count || 0,
+        totalCount: c.question_count || 0,  // 先用数据库字段，后面会动态覆盖
         children: []
       };
+    });
+
+    // 动态统计每个章节的实际题目数（解决JSON导入题库 question_count 为0的问题）
+    const [chapterTotalCounts] = await pool.query(
+      `SELECT c.id, COUNT(q.id) as questionCount
+       FROM public_chapters c
+       LEFT JOIN public_questions q ON q.bookId = c.book_id 
+         AND (
+           (c.start_index > 0 OR c.end_index > 0) AND q.sort BETWEEN c.start_index AND c.end_index
+           OR ((c.start_index = 0 OR c.start_index IS NULL) AND (c.end_index = 0 OR c.end_index IS NULL) AND q.chapterId = c.id)
+         )
+       WHERE c.book_id = ?
+       GROUP BY c.id`,
+      [bookId]
+    );
+
+    chapterTotalCounts.forEach(stat => {
+      if (map[stat.id] && stat.questionCount > 0) {
+        map[stat.id].totalCount = stat.questionCount;
+      }
     });
 
     // 计算每个题目的完成情况 (如果需要精确到章节进度)

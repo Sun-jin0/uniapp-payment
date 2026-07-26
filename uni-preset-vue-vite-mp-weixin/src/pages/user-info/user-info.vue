@@ -138,7 +138,7 @@ const instance = getCurrentInstance();
 
 // 确保头像URL是完整的
 const getFullAvatarUrl = (avatar) => {
-  if (!avatar) return 'https://picsum.photos/id/1005/100/100';
+  if (!avatar || avatar === '/avatar/default.jpg') return 'https://mmbiz.qpic.cn/mmbiz/icTdbqWbN5r3faRoT4bYl2g0eFMD4ekD';
   // 如果已经是完整URL，直接返回
   if (avatar.startsWith('http://') || avatar.startsWith('https://')) {
     return avatar;
@@ -199,8 +199,26 @@ const loadUserInfo = async () => {
   }
 };
 
-// 选择头像
+// 选择头像（小程序需先授权隐私协议）
 const chooseAvatar = () => {
+  // #ifdef MP-WEIXIN
+  // 微信小程序隐私协议授权：先检查是否需要授权
+  if (typeof wx !== 'undefined' && wx.requirePrivacyAuthorize) {
+    wx.requirePrivacyAuthorize({
+      success: () => {
+        doChooseImage();
+      },
+      fail: () => {
+        uni.showToast({ title: '需要同意隐私协议才能选择图片', icon: 'none' });
+      }
+    });
+    return;
+  }
+  // #endif
+  doChooseImage();
+};
+
+const doChooseImage = () => {
   uni.chooseImage({
     count: 1,
     sizeType: ['compressed'],
