@@ -156,6 +156,14 @@ const loadMembership = async () => {
     const res = await membershipApi.getMyMembership();
     if (res.code === 0) {
       membership.value = res.data;
+      // 同步到全局会员本地存储，供刷题页面检查权限使用
+      if (res.data && res.data.status === 'active' && res.data.expire_at) {
+        uni.setStorageSync('user_membership', {
+          status: 'active',
+          expire_at: res.data.expire_at,
+          updated_at: new Date().toISOString()
+        });
+      }
     }
   } catch (e) {
     console.error('loadMembership error:', e);
@@ -383,6 +391,12 @@ const confirmPayment = async (orderNo) => {
       // 如果后端返回了最新会员信息，直接使用
       if (confirmRes.data?.membership) {
         membership.value = confirmRes.data.membership;
+        // 写入全局会员本地存储，供刷题页面检查权限使用
+        uni.setStorageSync('user_membership', {
+          status: 'active',
+          expire_at: confirmRes.data.membership.expire_at || confirmRes.data.membershipEnd,
+          updated_at: new Date().toISOString()
+        });
       }
     } else {
       uni.showToast({ title: confirmRes.message || '支付确认中，请稍后查看', icon: 'none' });

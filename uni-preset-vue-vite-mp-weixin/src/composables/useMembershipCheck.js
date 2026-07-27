@@ -126,7 +126,22 @@ export function addSubject(subject) {
 
 // ========== 本地存储回退 ==========
 
+/**
+ * 检查是否有有效会员（统一全站会员，不按科目区分）
+ * 优先检查全局会员存储（虚拟支付激活后写入），再按科目检查旧格式
+ */
 export function hasValidMembershipLocal(subjectKey) {
+  // 1. 先检查统一的全站会员状态（虚拟支付开通后写入）
+  const globalMembership = uni.getStorageSync('user_membership')
+  if (globalMembership) {
+    const now = Date.now()
+    const expireAt = new Date(globalMembership.expire_at || globalMembership.expireAt).getTime()
+    if (globalMembership.status === 'active' && expireAt > now) {
+      return true
+    }
+  }
+
+  // 2. 再检查按科目的旧格式存储
   const data = uni.getStorageSync(STORAGE_PREFIX + subjectKey)
   if (!data) return false
   const now = Date.now()

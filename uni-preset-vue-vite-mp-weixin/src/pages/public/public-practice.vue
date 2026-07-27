@@ -824,6 +824,7 @@ import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
 import publicApi from '@/api/public';
 import userApi from '@/api/user';
+import membershipApi from '@/api/membership.js';
 import { BASE_URL } from '@/api/request';
 import SvgIcon from '@/components/SvgIcon/SvgIcon.vue';
 import { checkTextContent } from '@/utils/contentSecurity.js';
@@ -1676,6 +1677,31 @@ const initData = () => {
   const token = uni.getStorageSync('token');
   if (token) {
     fetchUserSettings();
+    // 异步检查后端会员状态，防止本地存储未同步导致会员被限制
+    checkMembershipFromBackend();
+  }
+};
+
+/**
+ * 从后端异步检查会员状态
+ * 解决：用户已支付但未访问会员页面时，本地存储无会员信息导致被限制的问题
+ */
+const checkMembershipFromBackend = async () => {
+  try {
+    const res = await membershipApi.getMyMembership();
+    if (res.code === 0 && res.data && res.data.status === 'active') {
+      // 后端确认是会员，更新本地状态
+      isMember.value = true;
+      // 同步写入本地存储，供后续快速判断
+      uni.setStorageSync('user_membership', {
+        status: 'active',
+        expire_at: res.data.expire_at,
+        updated_at: new Date().toISOString()
+      });
+    }
+  } catch (e) {
+    // 后端检查失败不影响本地判断
+    console.warn('checkMembershipFromBackend fail:', e.message);
   }
 };
 
@@ -1683,6 +1709,12 @@ const initData = () => {
 onShow(() => {
   if (hasValidMembershipLocal('public')) {
     isMember.value = true;
+  } else {
+    // 本地无会员信息，但可能是刚支付完返回，异步检查后端
+    const token = uni.getStorageSync('token');
+    if (token) {
+      checkMembershipFromBackend();
+    }
   }
 });
 

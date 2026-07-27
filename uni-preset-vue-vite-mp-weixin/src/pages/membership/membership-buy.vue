@@ -352,6 +352,12 @@ const confirmPayment = async (orderNo) => {
       };
       showPayResult.value = true;
       loading.value = false;
+      // 写入全局会员本地存储，供刷题页面检查权限使用
+      uni.setStorageSync('user_membership', {
+        status: 'active',
+        expire_at: confirmRes.data.membershipEnd,
+        updated_at: new Date().toISOString()
+      });
     } else {
       // 确认失败，回退到轮询方式
       console.warn('确认支付失败，回退到轮询查询:', confirmRes.message);

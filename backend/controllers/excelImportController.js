@@ -583,11 +583,12 @@ exports.importFromExcel = async (req, res) => {
           WHERE pc.book_id = ? AND pc.level = 1
         `, [targetBookId, targetBookId]);
 
-        // 更新章节的 start_index / end_index
+        // 更新章节的 start_index / end_index（包括父级章节的范围汇总）
         const [chapters] = await pool.query(
-          'SELECT id FROM public_chapters WHERE book_id = ? ORDER BY sort_order ASC, id ASC',
+          'SELECT id, level, parent_id FROM public_chapters WHERE book_id = ? ORDER BY level DESC, sort_order ASC, id ASC',
           [targetBookId]
         );
+        // 先更新叶子章节的范围
         for (const chapter of chapters) {
           const [rangeResult] = await pool.query(
             'SELECT MIN(sort) as minSort, MAX(sort) as maxSort FROM public_questions WHERE chapterId = ?',
@@ -598,6 +599,42 @@ exports.importFromExcel = async (req, res) => {
               'UPDATE public_chapters SET start_index = ?, end_index = ? WHERE id = ?',
               [rangeResult[0].minSort, rangeResult[0].maxSort, chapter.id]
             );
+          }
+        }
+        // 再更新父级章节的范围（取所有后代章节的最小/最大值）
+        // 从最深层开始向上汇总
+        const maxLevel = chapters.length > 0 ? Math.max(...chapters.map(c => c.level)) : 1;
+        for (let lvl = maxLevel; lvl >= 1; lvl--) {
+          const [parentChapters] = await pool.query(
+            'SELECT id FROM public_chapters WHERE book_id = ? AND level = ? AND parent_id IS NOT NULL',
+            [targetBookId, lvl - 1 > 0 ? lvl - 1 : 0]
+          );
+          for (const parent of parentChapters) {
+            // 获取所有后代章节ID
+            const descendantIds = [parent.id];
+            const collectIds = async (pid) => {
+              const [children] = await pool.query(
+                'SELECT id FROM public_chapters WHERE parent_id = ?',
+                [pid]
+              );
+              for (const child of children) {
+                descendantIds.push(child.id);
+                await collectIds(child.id);
+              }
+            };
+            await collectIds(parent.id);
+            
+            const placeholders = descendantIds.map(() => '?').join(',');
+            const [rangeResult] = await pool.query(
+              `SELECT MIN(sort) as minSort, MAX(sort) as maxSort FROM public_questions WHERE chapterId IN (${placeholders})`,
+              descendantIds
+            );
+            if (rangeResult[0] && rangeResult[0].minSort !== null) {
+              await pool.query(
+                'UPDATE public_chapters SET start_index = ?, end_index = ? WHERE id = ?',
+                [rangeResult[0].minSort, rangeResult[0].maxSort, parent.id]
+              );
+            }
           }
         }
       } catch (countErr) {
@@ -1109,11 +1146,12 @@ exports.recalculateChapterCounts = async (req, res) => {
       WHERE pc.level = 1${bookFilter ? ' AND pc.book_id = ?' : ''}
     `, bookFilter ? [bookFilter, bookFilter] : []);
 
-    // 3. 更新章节的 start_index / end_index
+    // 3. 更新章节的 start_index / end_index（包括父级章节的范围汇总）
     const [chapters] = await pool.query(
-      `SELECT id FROM public_chapters${bookWhere} ORDER BY sort_order ASC, id ASC`,
+      `SELECT id, level, parent_id FROM public_chapters${bookWhere} ORDER BY level DESC, sort_order ASC, id ASC`,
       bookParams
     );
+    // 先更新叶子章节的范围
     for (const chapter of chapters) {
       const [rangeResult] = await pool.query(
         'SELECT MIN(sort) as minSort, MAX(sort) as maxSort FROM public_questions WHERE chapterId = ?',
@@ -1124,6 +1162,46 @@ exports.recalculateChapterCounts = async (req, res) => {
           'UPDATE public_chapters SET start_index = ?, end_index = ? WHERE id = ?',
           [rangeResult[0].minSort, rangeResult[0].maxSort, chapter.id]
         );
+      }
+    }
+    // 再更新父级章节的范围（取所有后代章节的最小/最大值）
+    const maxLevel = chapters.length > 0 ? Math.max(...chapters.map(c => c.level)) : 1;
+    for (let lvl = maxLevel; lvl >= 1; lvl--) {
+      const whereClause = bookFilter
+        ? 'WHERE book_id = ? AND level = ? AND parent_id IS NOT NULL'
+        : 'WHERE level = ? AND parent_id IS NOT NULL';
+      const whereParams = bookFilter
+        ? [bookFilter, lvl - 1 > 0 ? lvl - 1 : 0]
+        : [lvl - 1 > 0 ? lvl - 1 : 0];
+      const [parentChapters] = await pool.query(
+        `SELECT id FROM public_chapters ${whereClause}`,
+        whereParams
+      );
+      for (const parent of parentChapters) {
+        const descendantIds = [parent.id];
+        const collectIds = async (pid) => {
+          const [children] = await pool.query(
+            'SELECT id FROM public_chapters WHERE parent_id = ?',
+            [pid]
+          );
+          for (const child of children) {
+            descendantIds.push(child.id);
+            await collectIds(child.id);
+          }
+        };
+        await collectIds(parent.id);
+        
+        const placeholders = descendantIds.map(() => '?').join(',');
+        const [rangeResult] = await pool.query(
+          `SELECT MIN(sort) as minSort, MAX(sort) as maxSort FROM public_questions WHERE chapterId IN (${placeholders})`,
+          descendantIds
+        );
+        if (rangeResult[0] && rangeResult[0].minSort !== null) {
+          await pool.query(
+            'UPDATE public_chapters SET start_index = ?, end_index = ? WHERE id = ?',
+            [rangeResult[0].minSort, rangeResult[0].maxSort, parent.id]
+          );
+        }
       }
     }
 
@@ -1670,11 +1748,12 @@ exports.configureBook = async (req, res) => {
       WHERE pc.book_id = ? AND pc.level = 1
     `, [parsedBookId, parsedBookId]);
 
-    // 更新章节的 start_index / end_index
+    // 更新章节的 start_index / end_index（包括父级章节的范围汇总）
     const [allChapters] = await pool.query(
-      'SELECT id FROM public_chapters WHERE book_id = ? ORDER BY sort_order ASC, id ASC',
+      'SELECT id, level, parent_id FROM public_chapters WHERE book_id = ? ORDER BY level DESC, sort_order ASC, id ASC',
       [parsedBookId]
     );
+    // 先更新叶子章节的范围
     for (const chapter of allChapters) {
       const [rangeResult] = await pool.query(
         'SELECT MIN(sort) as minSort, MAX(sort) as maxSort FROM public_questions WHERE chapterId = ?',
@@ -1685,6 +1764,40 @@ exports.configureBook = async (req, res) => {
           'UPDATE public_chapters SET start_index = ?, end_index = ? WHERE id = ?',
           [rangeResult[0].minSort, rangeResult[0].maxSort, chapter.id]
         );
+      }
+    }
+    // 再更新父级章节的范围（取所有后代章节的最小/最大值）
+    const maxLevel = allChapters.length > 0 ? Math.max(...allChapters.map(c => c.level)) : 1;
+    for (let lvl = maxLevel; lvl >= 1; lvl--) {
+      const [parentChapters] = await pool.query(
+        'SELECT id FROM public_chapters WHERE book_id = ? AND level = ? AND parent_id IS NOT NULL',
+        [parsedBookId, lvl - 1 > 0 ? lvl - 1 : 0]
+      );
+      for (const parent of parentChapters) {
+        const descendantIds = [parent.id];
+        const collectIds = async (pid) => {
+          const [children] = await pool.query(
+            'SELECT id FROM public_chapters WHERE parent_id = ?',
+            [pid]
+          );
+          for (const child of children) {
+            descendantIds.push(child.id);
+            await collectIds(child.id);
+          }
+        };
+        await collectIds(parent.id);
+        
+        const placeholders = descendantIds.map(() => '?').join(',');
+        const [rangeResult] = await pool.query(
+          `SELECT MIN(sort) as minSort, MAX(sort) as maxSort FROM public_questions WHERE chapterId IN (${placeholders})`,
+          descendantIds
+        );
+        if (rangeResult[0] && rangeResult[0].minSort !== null) {
+          await pool.query(
+            'UPDATE public_chapters SET start_index = ?, end_index = ? WHERE id = ?',
+            [rangeResult[0].minSort, rangeResult[0].maxSort, parent.id]
+          );
+        }
       }
     }
 

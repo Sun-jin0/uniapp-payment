@@ -299,21 +299,45 @@ exports.getQuestions = async (req, res) => {
     }
 
     let chapterRange = null;
-    let useChapterIdFilter = false;
+    let chapterIdList = null; // 用于多级目录：包含当前章节及所有后代章节的ID列表
     if (chapterId && mode !== 'wrong' && mode !== 'favorite') {
+      const parsedChapterId = parseInt(chapterId);
       const [chapter] = await pool.query(
-        'SELECT start_index, end_index FROM public_chapters WHERE id = ?',
-        [chapterId]
+        'SELECT id, start_index, end_index, level, parent_id FROM public_chapters WHERE id = ?',
+        [parsedChapterId]
       );
       if (chapter.length > 0) {
-        // 如果章节有有效的 start_index/end_index（非null且非0），使用范围过滤
-        const si = chapter[0].start_index;
-        const ei = chapter[0].end_index;
-        if (si != null && ei != null && (si > 0 || ei > 0)) {
-          chapterRange = chapter[0];
+        const ch = chapter[0];
+        // 检查是否有子章节（多级目录的情况）
+        const [children] = await pool.query(
+          'SELECT id FROM public_chapters WHERE parent_id = ?',
+          [parsedChapterId]
+        );
+        
+        if (children.length > 0) {
+          // 有子章节：收集当前章节及所有后代章节的ID
+          chapterIdList = [parsedChapterId];
+          const collectDescendants = async (parentId) => {
+            const [descendants] = await pool.query(
+              'SELECT id FROM public_chapters WHERE parent_id = ?',
+              [parentId]
+            );
+            for (const desc of descendants) {
+              chapterIdList.push(desc.id);
+              await collectDescendants(desc.id);
+            }
+          };
+          await collectDescendants(parsedChapterId);
         } else {
-          // 没有 start_index/end_index 或范围无效时，直接用 chapterId 过滤
-          useChapterIdFilter = true;
+          // 叶子章节（无子章节）：使用原有的范围/ID过滤逻辑
+          const si = ch.start_index;
+          const ei = ch.end_index;
+          if (si != null && ei != null && (si > 0 || ei > 0)) {
+            chapterRange = ch;
+          } else {
+            // 没有 start_index/end_index 或范围无效时，直接用 chapterId 过滤
+            chapterIdList = [parsedChapterId];
+          }
         }
       }
     }
@@ -360,9 +384,15 @@ exports.getQuestions = async (req, res) => {
     if (chapterRange) {
       baseSql += ' AND q.sort BETWEEN ? AND ?';
       params.push(chapterRange.start_index, chapterRange.end_index);
-    } else if (useChapterIdFilter) {
-      baseSql += ' AND q.chapterId = ?';
-      params.push(parseInt(chapterId));
+    } else if (chapterIdList) {
+      if (chapterIdList.length === 1) {
+        baseSql += ' AND q.chapterId = ?';
+        params.push(chapterIdList[0]);
+      } else {
+        const placeholders = chapterIdList.map(() => '?').join(',');
+        baseSql += ` AND q.chapterId IN (${placeholders})`;
+        params.push(...chapterIdList);
+      }
     }
 
     // 处理题型过滤
@@ -401,9 +431,15 @@ exports.getQuestions = async (req, res) => {
     if (chapterRange) {
       countSql += ' AND q.sort BETWEEN ? AND ?';
       countParams.push(chapterRange.start_index, chapterRange.end_index);
-    } else if (useChapterIdFilter) {
-      countSql += ' AND q.chapterId = ?';
-      countParams.push(parseInt(chapterId));
+    } else if (chapterIdList) {
+      if (chapterIdList.length === 1) {
+        countSql += ' AND q.chapterId = ?';
+        countParams.push(chapterIdList[0]);
+      } else {
+        const placeholders = chapterIdList.map(() => '?').join(',');
+        countSql += ` AND q.chapterId IN (${placeholders})`;
+        countParams.push(...chapterIdList);
+      }
     }
     
     if (type && type !== 'null' && !isNaN(parseInt(type))) {
