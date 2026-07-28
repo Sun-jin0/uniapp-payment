@@ -298,27 +298,75 @@ exports.getQuestions = async (req, res) => {
       return res.json(successResponse({ list: [], total: 0, lastIndex: 0, page: 1, pageSize: parseInt(pageSize) || 20 }));
     }
 
-    let chapterIdList = null; // 用于章节过滤：包含当前章节及所有后代章节的ID列表
+    // 章节过滤：同时兼容两种导入方式
+    // - JSON导入：章节有 start_index/end_index，题目通过 sort BETWEEN 匹配
+    //   父章节的 start_index/end_index 已包含所有子章节的题目范围
+    // - Excel导入：章节无 start_index/end_index（为0），题目通过 chapterId 匹配
+    //   需要收集当前章节及所有后代章节的ID，用 chapterId IN (...) 匹配
+    let chapterFilter = null;
     if (chapterId && chapterId !== 'null' && mode !== 'wrong' && mode !== 'favorite') {
       const parsedChapterId = parseInt(chapterId);
-      // 防止 chapterId 为非法值（如字符串 "null"、undefined 等）导致 NaN 进入 SQL
       if (isNaN(parsedChapterId)) {
         return res.json(successResponse({ list: [], total: 0, lastIndex: 0, page: 1, pageSize: parseInt(pageSize) || 10 }));
       }
-      // 收集当前章节及所有后代章节的ID（支持多级目录）
-      // 统一使用 chapterId IN (...) 过滤，不再使用 sort BETWEEN（不同章节的sort范围可能重叠导致结果不准确）
-      chapterIdList = [parsedChapterId];
+
+      // 收集当前章节及所有后代章节的ID
+      const allChapterIds = [parsedChapterId];
       const collectDescendants = async (parentId) => {
         const [descendants] = await pool.query(
           'SELECT id FROM public_chapters WHERE parent_id = ?',
           [parentId]
         );
         for (const desc of descendants) {
-          chapterIdList.push(desc.id);
+          allChapterIds.push(desc.id);
           await collectDescendants(desc.id);
         }
       };
       await collectDescendants(parsedChapterId);
+
+      // 查询所有相关章节的完整信息（包含 name, start_index, end_index, parent_id）
+      const [chapterInfos] = await pool.query(
+        'SELECT id, name, parent_id, start_index, end_index FROM public_chapters WHERE id IN (?)',
+        [allChapterIds]
+      );
+
+      console.log('[getQuestions] 章节过滤调试:', {
+        chapterId: parsedChapterId,
+        allChapterIds,
+        chapterInfos,
+        descendantsFound: allChapterIds.length - 1
+      });
+
+      // 额外调试：查看该bookId下题目的 sort 和 chapterId 分布
+      const [questionDebug] = await pool.query(
+        'SELECT MIN(sort) as minSort, MAX(sort) as maxSort, COUNT(*) as total, COUNT(CASE WHEN chapterId IS NOT NULL THEN 1 END) as withChapterId FROM public_questions WHERE bookId = ?',
+        [bId]
+      );
+      console.log('[getQuestions] 题目调试:', questionDebug[0]);
+
+      // 分成两组：有有效 start_index/end_index 的用 sort BETWEEN，否则用 chapterId
+      const sortRanges = [];
+      const chapterIds = [];
+      for (const ch of chapterInfos) {
+        const si = ch.start_index;
+        const ei = ch.end_index;
+        if (si != null && ei != null && (si > 0 || ei > 0)) {
+          sortRanges.push({ start: si, end: ei, chapterName: ch.name });
+        } else {
+          chapterIds.push(ch.id);
+        }
+      }
+
+      console.log('[getQuestions] 过滤策略:', {
+        sortRanges,
+        chapterIds,
+        willUseSortBetween: sortRanges.length > 0,
+        willUseChapterId: chapterIds.length > 0
+      });
+
+      if (sortRanges.length > 0 || chapterIds.length > 0) {
+        chapterFilter = { sortRanges, chapterIds };
+      }
     }
 
     // 基础 SQL 逻辑构建
@@ -359,15 +407,29 @@ exports.getQuestions = async (req, res) => {
     baseSql += ` WHERE q.bookId = ? `;
     params.push(bId);
 
-    // 处理章节过滤：统一使用 chapterId IN (...)
-    if (chapterIdList) {
-      if (chapterIdList.length === 1) {
-        baseSql += ' AND q.chapterId = ?';
-        params.push(chapterIdList[0]);
-      } else {
-        const placeholders = chapterIdList.map(() => '?').join(',');
-        baseSql += ` AND q.chapterId IN (${placeholders})`;
-        params.push(...chapterIdList);
+    // 处理章节过滤：同时支持 sort BETWEEN 和 chapterId 两种匹配方式
+    if (chapterFilter) {
+      const { sortRanges, chapterIds } = chapterFilter;
+      const conditions = [];
+
+      // sort BETWEEN 条件（JSON导入的章节，通过 sort 范围匹配题目）
+      for (const range of sortRanges) {
+        conditions.push('(q.sort BETWEEN ? AND ?)');
+        params.push(range.start, range.end);
+      }
+
+      // chapterId 条件（Excel导入的章节，通过 chapterId 匹配题目）
+      if (chapterIds.length === 1) {
+        conditions.push('q.chapterId = ?');
+        params.push(chapterIds[0]);
+      } else if (chapterIds.length > 1) {
+        const placeholders = chapterIds.map(() => '?').join(',');
+        conditions.push(`q.chapterId IN (${placeholders})`);
+        params.push(...chapterIds);
+      }
+
+      if (conditions.length > 0) {
+        baseSql += ` AND (${conditions.join(' OR ')})`;
       }
     }
 
@@ -404,14 +466,27 @@ exports.getQuestions = async (req, res) => {
     countSql += ` WHERE q.bookId = ? `;
     countParams.push(bId);
     
-    if (chapterIdList) {
-      if (chapterIdList.length === 1) {
-        countSql += ' AND q.chapterId = ?';
-        countParams.push(chapterIdList[0]);
-      } else {
-        const placeholders = chapterIdList.map(() => '?').join(',');
-        countSql += ` AND q.chapterId IN (${placeholders})`;
-        countParams.push(...chapterIdList);
+    // 处理章节过滤（count查询）：同时支持 sort BETWEEN 和 chapterId 两种匹配方式
+    if (chapterFilter) {
+      const { sortRanges, chapterIds } = chapterFilter;
+      const conditions = [];
+
+      for (const range of sortRanges) {
+        conditions.push('(q.sort BETWEEN ? AND ?)');
+        countParams.push(range.start, range.end);
+      }
+
+      if (chapterIds.length === 1) {
+        conditions.push('q.chapterId = ?');
+        countParams.push(chapterIds[0]);
+      } else if (chapterIds.length > 1) {
+        const placeholders = chapterIds.map(() => '?').join(',');
+        conditions.push(`q.chapterId IN (${placeholders})`);
+        countParams.push(...chapterIds);
+      }
+
+      if (conditions.length > 0) {
+        countSql += ` AND (${conditions.join(' OR ')})`;
       }
     }
     
