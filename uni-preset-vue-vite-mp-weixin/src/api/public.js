@@ -125,10 +125,17 @@ export default {
   },
 
   getPublicQuestions: (params) => {
+    // 过滤掉 null/undefined 值，防止 URL 参数出现 chapterId=null 导致后端 SQL 报错
+    const filtered = {};
+    for (const [key, value] of Object.entries(params || {})) {
+      if (value !== null && value !== undefined && value !== 'null') {
+        filtered[key] = value;
+      }
+    }
     return request({
       url: '/question-bank/questions',
       method: 'GET',
-      data: params
+      data: filtered
     })
   },
 

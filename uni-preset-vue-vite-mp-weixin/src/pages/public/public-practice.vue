@@ -1813,10 +1813,14 @@ const fetchQuestions = async (isFirstLoad = true) => {
       // 处理并标记题目
       const processedList = list.map(processQuestion);
       
-      // 过滤掉真正没有任何内容的题目（如果还有的话）
+      // 过滤掉真正没有任何内容的题目
+      // 注意：图片题的 title 可能只包含 <img> 标签，移除 HTML 后为空但不能过滤掉
       const filteredList = processedList.filter(q => {
-        const cleanTitle = (q.title || '').replace(/<[^>]*>/g, '').trim();
-        return cleanTitle.length > 0;
+        const rawTitle = q.title || '';
+        const cleanTitle = rawTitle.replace(/<[^>]*>/g, '').trim();
+        // 保留：有文字标题 OR 包含图片标签 OR 是知识卡/填空题类型
+        const hasImage = /<img\s/i.test(rawTitle);
+        return cleanTitle.length > 0 || hasImage || q.isKnowledgeCard || q.type === 10;
       });
 
       const newQuestions = filteredList;
@@ -1855,8 +1859,10 @@ const fetchQuestions = async (isFirstLoad = true) => {
             });
             if (targetRes.code === 0 && targetRes.data.list) {
               const targetList = targetRes.data.list.map(processQuestion).filter(q => {
-                const cleanTitle = (q.title || '').replace(/<[^>]*>/g, '').trim();
-                return cleanTitle.length > 0;
+                const rawTitle = q.title || '';
+                const cleanTitle = rawTitle.replace(/<[^>]*>/g, '').trim();
+                const hasImage = /<img\s/i.test(rawTitle);
+                return cleanTitle.length > 0 || hasImage || q.isKnowledgeCard || q.type === 10;
               });
               // 用目标页数据替换，并记录页码
               questions.value = targetList;
