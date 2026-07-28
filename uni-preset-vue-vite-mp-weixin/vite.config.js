@@ -13,15 +13,13 @@ export default defineConfig({
     port: 5173,
     proxy: {
 		      '/api': {
-		        target: 'https://yizhansa.cn',
-		        changeOrigin: true,
-		        secure: true
-		      },
-		      '/latex': {
-		        target: 'https://yizhansa.cn',
-		        changeOrigin: true,
-		        secure: true
-		      }
+        target: 'http://localhost:3000',
+        changeOrigin: true
+      },
+      '/latex': {
+        target: 'http://localhost:3000',
+        changeOrigin: true
+      }
 		    }
   },
   css: {

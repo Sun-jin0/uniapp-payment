@@ -324,25 +324,11 @@ exports.getQuestions = async (req, res) => {
       };
       await collectDescendants(parsedChapterId);
 
-      // 查询所有相关章节的完整信息（包含 name, start_index, end_index, parent_id）
+      // 查询所有相关章节的 start_index/end_index 信息
       const [chapterInfos] = await pool.query(
-        'SELECT id, name, parent_id, start_index, end_index FROM public_chapters WHERE id IN (?)',
+        'SELECT id, start_index, end_index FROM public_chapters WHERE id IN (?)',
         [allChapterIds]
       );
-
-      console.log('[getQuestions] 章节过滤调试:', {
-        chapterId: parsedChapterId,
-        allChapterIds,
-        chapterInfos,
-        descendantsFound: allChapterIds.length - 1
-      });
-
-      // 额外调试：查看该bookId下题目的 sort 和 chapterId 分布
-      const [questionDebug] = await pool.query(
-        'SELECT MIN(sort) as minSort, MAX(sort) as maxSort, COUNT(*) as total, COUNT(CASE WHEN chapterId IS NOT NULL THEN 1 END) as withChapterId FROM public_questions WHERE bookId = ?',
-        [bId]
-      );
-      console.log('[getQuestions] 题目调试:', questionDebug[0]);
 
       // 分成两组：有有效 start_index/end_index 的用 sort BETWEEN，否则用 chapterId
       const sortRanges = [];
@@ -351,18 +337,11 @@ exports.getQuestions = async (req, res) => {
         const si = ch.start_index;
         const ei = ch.end_index;
         if (si != null && ei != null && (si > 0 || ei > 0)) {
-          sortRanges.push({ start: si, end: ei, chapterName: ch.name });
+          sortRanges.push({ start: si, end: ei });
         } else {
           chapterIds.push(ch.id);
         }
       }
-
-      console.log('[getQuestions] 过滤策略:', {
-        sortRanges,
-        chapterIds,
-        willUseSortBetween: sortRanges.length > 0,
-        willUseChapterId: chapterIds.length > 0
-      });
 
       if (sortRanges.length > 0 || chapterIds.length > 0) {
         chapterFilter = { sortRanges, chapterIds };

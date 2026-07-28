@@ -84,7 +84,7 @@
               <view class="question-card">
                 <view class="question-header">
                   <view class="question-title" :style="{ fontSize: dynamicFontSize.title, fontWeight: 'normal' }">
-                    <rich-text :nodes="formatTitle(question.title_richtext || question.title, true)"></rich-text>
+                    <rich-text :nodes="formatTitle(question.title_richtext || question.title, true)" @tap="handleRichTextTap" @itemclick="handleRichTextTap"></rich-text>
                   </view>
                 </view>
                 
@@ -98,7 +98,7 @@
                   >
                     <view class="option-label">{{ String.fromCharCode(65 + index) }}</view>
                     <view class="option-content" :style="{ fontSize: dynamicFontSize.option }">
-                      <rich-text :nodes="formatContent(option, 'option', true)"></rich-text>
+                      <rich-text :nodes="formatContent(option, 'option', true)" @tap="handleRichTextTap" @itemclick="handleRichTextTap"></rich-text>
                     </view>
                     <view v-if="shouldShowAnswer(qIndex)" class="result-icon">
                       <SvgIcon v-if="question.answer.includes(String.fromCharCode(65 + index))" name="correct" size="32" fill="#4caf50" />
@@ -114,7 +114,7 @@
                     :key="sIdx"
                     class="sub-question-item"
                   >
-                    <rich-text :nodes="formatTitle(sub, true)"></rich-text>
+                    <rich-text :nodes="formatTitle(sub, true)" @tap="handleRichTextTap" @itemclick="handleRichTextTap"></rich-text>
                   </view>
                 </view>
 
@@ -206,7 +206,7 @@
                     <view 
                       class="mnemonic-content"
                     >
-                      <rich-text :nodes="formatContent(question.mnemonic, 'explanation', true)"></rich-text>
+                      <rich-text :nodes="formatContent(question.mnemonic, 'explanation', true)" @tap="handleRichTextTap" @itemclick="handleRichTextTap"></rich-text>
                     </view>
                   </view>
                 </view>
@@ -220,7 +220,7 @@
                     </view>
                   </view>
                   <view class="subjective-answer-section" :style="{ fontSize: dynamicFontSize.explanation }">
-                    <rich-text :nodes="formatExplanation(question.answer_richtext || question.answer, true)"></rich-text>
+                    <rich-text :nodes="formatExplanation(question.answer_richtext || question.answer, true)" @tap="handleRichTextTap" @itemclick="handleRichTextTap"></rich-text>
                   </view>
                 </view>
                 
@@ -234,7 +234,7 @@
                         <text>{{ isChoiceQuestion(question) ? '题目解析' : '参考解析' }}</text>
                       </view>
                     </view>
-                    <rich-text :nodes="formatExplanation(question.explanation_richtext || question.explanation, true)"></rich-text>
+                    <rich-text :nodes="formatExplanation(question.explanation_richtext || question.explanation, true)" @tap="handleRichTextTap" @itemclick="handleRichTextTap"></rich-text>
                   </view>
                   
                   <view 
@@ -312,14 +312,14 @@
                         </view>
                         
                         <view class="note-content">
-                          <rich-text :nodes="formatContent(note.content)"></rich-text>
+                          <rich-text :nodes="formatContent(note.content)" @tap="handleRichTextTap" @itemclick="handleRichTextTap"></rich-text>
                         </view>
                         
                         <!-- 笔记回复列表 -->
                         <view class="note-replies" v-if="note.replies && note.replies.length > 0">
                           <view v-for="reply in note.replies" :key="reply.id" class="reply-item">
                             <text class="reply-user">{{ reply.username }}:</text>
-                            <rich-text class="reply-content" :nodes="formatContent(reply.content)"></rich-text>
+                            <rich-text class="reply-content" :nodes="formatContent(reply.content)" @tap="handleRichTextTap" @itemclick="handleRichTextTap"></rich-text>
                           </view>
                         </view>
 
@@ -393,8 +393,8 @@
                       <text>题目</text>
                     </view>
                   </view>
-                  <view class="subjective-content" :style="{ fontSize: dynamicFontSize.title, padding: '0 20rpx' }">
-                    <rich-text :nodes="formatTitle(question.title_richtext || question.title, true)"></rich-text>
+                  <view class="subjective-content" :style="{ fontSize: dynamicFontSize.title, padding: '0 4rpx' }">
+                    <rich-text :nodes="formatTitle(question.title_richtext || question.title, true)" @tap="handleRichTextTap" @itemclick="handleRichTextTap"></rich-text>
                   </view>
                 </view>
               </view>
@@ -424,7 +424,7 @@
                         <text>正确答案</text>
                       </view>
                     </view>
-                    <rich-text :nodes="formatContent(question.answer_richtext || question.answer, 'explanation', true)"></rich-text>
+                    <rich-text :nodes="formatContent(question.answer_richtext || question.answer, 'explanation', true)" @tap="handleRichTextTap" @itemclick="handleRichTextTap"></rich-text>
                   </block>
 
                   <!-- 解析 -->
@@ -436,7 +436,7 @@
                         <text>知识详情</text>
                       </view>
                     </view>
-                    <rich-text :nodes="formatExplanation(question.explanation_richtext || question.explanation, true)"></rich-text>
+                    <rich-text :nodes="formatExplanation(question.explanation_richtext || question.explanation, true)" @tap="handleRichTextTap" @itemclick="handleRichTextTap"></rich-text>
                   </block>
 
                   <view v-if="question.mnemonic" class="mnemonic-section" style="margin-top: 20rpx;">
@@ -447,7 +447,7 @@
                         <text>记忆口诀</text>
                       </view>
                     </view>
-                    <rich-text :nodes="formatContent(question.mnemonic, 'explanation', true)"></rich-text>
+                    <rich-text :nodes="formatContent(question.mnemonic, 'explanation', true)" @tap="handleRichTextTap" @itemclick="handleRichTextTap"></rich-text>
                   </view>
                 </view>
                 
@@ -525,14 +525,14 @@
                         </view>
                         
                         <view class="note-content">
-                          <rich-text :nodes="formatContent(note.content)"></rich-text>
+                          <rich-text :nodes="formatContent(note.content)" @tap="handleRichTextTap" @itemclick="handleRichTextTap"></rich-text>
                         </view>
                         
                         <!-- 笔记回复列表 -->
                         <view class="note-replies" v-if="note.replies && note.replies.length > 0">
                           <view v-for="reply in note.replies" :key="reply.id" class="reply-item">
                             <text class="reply-user">{{ reply.username }}:</text>
-                            <rich-text class="reply-content" :nodes="formatContent(reply.content)"></rich-text>
+                            <rich-text class="reply-content" :nodes="formatContent(reply.content)" @tap="handleRichTextTap" @itemclick="handleRichTextTap"></rich-text>
                           </view>
                         </view>
 
@@ -816,6 +816,16 @@
       @success="onMemberSubscribeSuccess"
       @login-required="onMemberLoginRequired"
     />
+
+    <!-- H5 图片预览弹窗 -->
+    <view v-if="h5PreviewVisible" class="h5-image-preview-mask" @tap="closeH5ImagePreview">
+      <view class="h5-image-preview-content" @tap.stop>
+        <image :src="h5PreviewSrc" class="h5-preview-img" mode="widthFix" @tap="closeH5ImagePreview" />
+        <view class="h5-preview-close" @tap="closeH5ImagePreview">
+          <text class="h5-preview-close-text">✕</text>
+        </view>
+      </view>
+    </view>
   </view>
 </template>
 
@@ -1118,6 +1128,10 @@ onMounted(() => {
   window.addEventListener('keydown', handleKeyDown);
   window.addEventListener('wheel', handleWheel, { passive: false });
   // #endif
+  // H5端图片点击事件委托：使用运行时检测代替条件编译，确保Vite开发模式也能生效
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('click', handleH5ImageClick, true);
+  }
 });
 
 onUnmounted(() => {
@@ -1125,6 +1139,9 @@ onUnmounted(() => {
   window.removeEventListener('keydown', handleKeyDown);
   window.removeEventListener('wheel', handleWheel);
   // #endif
+  if (typeof document !== 'undefined' && document.removeEventListener) {
+    document.removeEventListener('click', handleH5ImageClick, true);
+  }
 });
 
 // 题目状态追踪
@@ -2090,8 +2107,8 @@ const formatContent = (text, type = 'explanation', isRich = false) => {
   processedHtml = processedHtml.replace(/&ldquo;/g, '\u201C');
   processedHtml = processedHtml.replace(/&rdquo;/g, '\u201D');
 
-  // 统一注入图片样式，确保宽度一致，添加 !important 覆盖默认样式
-  processedHtml = processedHtml.replace(/<img/gi, '<img style="max-width:100% !important;height:auto !important;width:auto !important;display:block;margin:10px auto;"');
+  // 统一注入图片样式，确保图片合理显示，添加 !important 覆盖默认样式
+  processedHtml = processedHtml.replace(/<img/gi, '<img style="max-width:100% !important;height:auto !important;display:block;margin:6px auto;"');
 
   // 检查是否为 HTML
   const isHtml = /<[a-z/][\s\S]*>/i.test(processedHtml);
@@ -2147,6 +2164,94 @@ const formatContent = (text, type = 'explanation', isRich = false) => {
 
 const formatExplanation = (text, isRich = false) => formatContent(text, 'explanation', isRich);
 const formatTitle = (text, isRich = false) => formatContent(text, 'title', isRich);
+
+/**
+ * rich-text 图片点击处理（微信小程序端）
+ * - 微信小程序: @tap 事件，e.target.attrs.src 可获取 img 的 src
+ * - H5端: 通过 onMounted 中的全局事件委托处理，不依赖 @itemclick
+ */
+const handleRichTextTap = (e) => {
+  let imgSrc = '';
+  
+  // @itemclick 方式（App端支持）
+  // uni-app 普通版 @itemclick 返回 event.detail = { node: { name, attrs } }
+  if (e.detail) {
+    // uni-app x 版本: event.detail = { src, href }
+    if (e.detail.src) {
+      imgSrc = e.detail.src;
+    }
+    // uni-app 普通版: event.detail = { node: { name, attrs: { src } } }
+    if (!imgSrc && e.detail.node && e.detail.node.attrs) {
+      if (e.detail.node.name === 'img' && e.detail.node.attrs.src) {
+        imgSrc = e.detail.node.attrs.src;
+      }
+    }
+  }
+  
+  // @tap 方式（微信小程序端）
+  if (!imgSrc && e.target && e.target.attrs && e.target.attrs.src) {
+    imgSrc = e.target.attrs.src;
+  }
+  
+  if (imgSrc) {
+    // #ifdef H5
+    showH5ImagePreview(imgSrc);
+    // #endif
+    // #ifndef H5
+    uni.previewImage({
+      urls: [imgSrc],
+      current: imgSrc
+    });
+    // #endif
+  }
+};
+
+// H5 端图片点击事件委托处理函数
+const handleH5ImageClick = (e) => {
+  // 从点击目标向上查找 img 元素
+  let target = e.target;
+  while (target && target.tagName !== 'IMG') {
+    target = target.parentElement;
+  }
+  if (target && target.tagName === 'IMG' && target.src) {
+    e.preventDefault();
+    e.stopPropagation();
+    // 使用原生DOM方式显示预览，比Vue响应式更可靠
+    let mask = document.getElementById('h5-image-preview-native');
+    if (!mask) {
+      mask = document.createElement('div');
+      mask.id = 'h5-image-preview-native';
+      mask.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.92);z-index:99999;display:flex;align-items:center;justify-content:center;cursor:zoom-out;';
+      const img = document.createElement('img');
+      img.id = 'h5-image-preview-native-img';
+      img.style.cssText = 'max-width:95%;max-height:90vh;object-fit:contain;';
+      mask.appendChild(img);
+      mask.addEventListener('click', function() {
+        mask.style.display = 'none';
+      });
+      document.body.appendChild(mask);
+    }
+    const previewImg = document.getElementById('h5-image-preview-native-img');
+    if (previewImg) {
+      previewImg.src = target.src;
+    }
+    mask.style.display = 'flex';
+  }
+};
+
+// H5 图片预览状态和函数
+const h5PreviewSrc = ref('');
+const h5PreviewVisible = ref(false);
+
+const showH5ImagePreview = (src) => {
+  h5PreviewSrc.value = src;
+  h5PreviewVisible.value = true;
+};
+
+const closeH5ImagePreview = () => {
+  h5PreviewVisible.value = false;
+  h5PreviewSrc.value = '';
+};
 
 const showSortOptions = () => {
   uni.showActionSheet({
@@ -2596,7 +2701,7 @@ const goBack = () => {
 
   /* 知识卡/记忆卡模式样式 */
   .card-mode {
-      padding: 30rpx;
+      padding: 8rpx;
       display: flex;
       flex-direction: column;
       height: auto; // 改为 auto，允许根据内容变化
@@ -2608,8 +2713,8 @@ const goBack = () => {
 
       .card-box {
         background-color: #fff;
-        border-radius: 20rpx;
-        padding: 40rpx;
+        border-radius: 16rpx;
+        padding: 16rpx;
         box-shadow: 0 4rpx 20rpx rgba(0,0,0,0.06);
         display: flex;
         flex-direction: column;
@@ -2621,7 +2726,7 @@ const goBack = () => {
         transition: transform 0.6s cubic-bezier(0.4, 0, 0.2, 1);
         transform-style: preserve-3d;
         border: 1rpx solid rgba(0,0,0,0.05);
-        margin-bottom: 24rpx; // 添加底部间距，与笔记区域分隔
+        margin-bottom: 16rpx; // 添加底部间距，与笔记区域分隔
 
         .card-header-v2 {
           width: 100%;
@@ -2906,9 +3011,9 @@ const goBack = () => {
 .card-style {
   background-color: #fff;
   border-radius: 16rpx;
-  padding: 24rpx; // 稍微增加内边距
+  padding: 12rpx; // 进一步减小内边距
   box-shadow: 0 2rpx 12rpx rgba(0,0,0,0.03);
-  margin-bottom: 24rpx; // 增加底部外边距
+  margin-bottom: 12rpx; // 进一步减小底部外边距
   border: 1rpx solid rgba(0,0,0,0.02);
   
   &.compact-card {
@@ -3000,9 +3105,9 @@ const goBack = () => {
 }
 
 .section-header {
-  margin-bottom: 16rpx;
+  margin-bottom: 6rpx;
   &.no-margin {
-    margin-bottom: 12rpx;
+    margin-bottom: 4rpx;
   }
   .section-title {
     display: flex;
@@ -3025,12 +3130,12 @@ const goBack = () => {
 .section-divider {
   height: 1rpx;
   border-top: 1rpx dashed #eee;
-  margin: 30rpx 0;
+  margin: 10rpx 0;
   width: 100%;
 }
 
 .subjective-answer-section {
-  margin: 20rpx 0 30rpx 0;
+  margin: 10rpx 0 12rpx 0;
   background-color: #f5fdfc;
   padding: 24rpx;
   border-radius: 12rpx;
@@ -3039,8 +3144,8 @@ const goBack = () => {
 
 .explanation-card {
   .explanation-main {
-    margin-top: 20rpx;
-    padding-top: 20rpx;
+    margin-top: 8rpx;
+    padding-top: 8rpx;
     border-top: 1rpx dashed #eee;
   }
 }
@@ -3601,8 +3706,8 @@ const goBack = () => {
 }
 
 .notes-section {
-  margin-top: 20rpx;
-  padding-top: 20rpx;
+  margin-top: 12rpx;
+  padding-top: 12rpx;
   border-top: 1rpx solid #f0f0f0;
 
 
@@ -3610,7 +3715,7 @@ const goBack = () => {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 24rpx;
+    margin-bottom: 12rpx;
 
     .section-title {
       display: flex;
@@ -4289,10 +4394,10 @@ const goBack = () => {
 
 .question-card {
   background-color: #fff;
-  border-radius: 20rpx;
-  padding: 20rpx; // 减小内边距
+  border-radius: 16rpx;
+  padding: 12rpx; // 减小内边距
   box-shadow: 0 2rpx 15rpx rgba(0,0,0,0.04);
-  margin-bottom: 16rpx; // 减小边距
+  margin-bottom: 10rpx; // 减小边距
   }
 
   .animated {
@@ -4362,5 +4467,52 @@ const goBack = () => {
 .placeholder-text {
   font-size: 32rpx;
   color: #ccc;
+}
+
+/* H5 图片预览弹窗 */
+.h5-image-preview-mask {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: rgba(0, 0, 0, 0.9);
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.h5-image-preview-content {
+  position: relative;
+  width: 90%;
+  max-height: 80vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.h5-preview-img {
+  width: 100%;
+  max-height: 80vh;
+}
+
+.h5-preview-close {
+  position: absolute;
+  top: -40rpx;
+  right: -20rpx;
+  width: 60rpx;
+  height: 60rpx;
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.h5-preview-close-text {
+  color: #fff;
+  font-size: 36rpx;
+  font-weight: bold;
 }
 </style>
