@@ -207,9 +207,13 @@
           </el-select>
           <el-button type="primary" @click="loadBooks">搜索</el-button>
           <el-button type="success" @click="showAddBook">新建书籍/试卷</el-button>
+          <el-button v-if="selectedBookIds.length > 0" type="danger" @click="handleBatchDeleteBooks">
+            批量删除 ({{ selectedBookIds.length }})
+          </el-button>
         </div>
 
-        <el-table :data="filteredBooks" row-key="id" style="width: 100%" @row-click="handleBookRowClick">
+        <el-table :data="filteredBooks" row-key="id" style="width: 100%" @row-click="handleBookRowClick" @selection-change="handleBookSelectionChange">
+          <el-table-column type="selection" width="55" />
           <el-table-column prop="id" label="ID" width="80" />
           <el-table-column prop="name" label="名称" show-overflow-tooltip min-width="150">
             <template #default="scope">
@@ -931,6 +935,38 @@
       </template>
     </el-dialog>
 
+    <!-- 删除书籍确认弹窗 -->
+    <el-dialog v-model="showDeleteBookDialog" title="确认删除" width="500px">
+      <div>
+        <p v-if="deletingBookIds.length === 1">
+          确定要删除书籍 <strong>"{{ deletingBookNames[0] }}"</strong> 吗？
+        </p>
+        <div v-else>
+          <p>确定要删除以下 <strong>{{ deletingBookIds.length }}</strong> 本书籍吗？</p>
+          <el-tag v-for="name in deletingBookNames" :key="name" style="margin: 2px 4px;" size="small">
+            {{ name }}
+          </el-tag>
+        </div>
+        <div style="margin-top: 15px;">
+          <el-checkbox v-model="deleteQuestionsChecked">
+            同时删除书籍下的题目（不勾选则保留题目，题目将变为无归属状态）
+          </el-checkbox>
+        </div>
+        <el-alert
+          v-if="!deleteQuestionsChecked"
+          type="warning"
+          :closable="false"
+          style="margin-top: 10px;"
+        >
+          保留的题目将失去书籍和章节关联，后续可在试题管理中重新分配
+        </el-alert>
+      </div>
+      <template #footer>
+        <el-button @click="showDeleteBookDialog = false">取消</el-button>
+        <el-button type="danger" @click="confirmDeleteBook">确定删除</el-button>
+      </template>
+    </el-dialog>
+
     <!-- 新建分类弹窗 -->
     <el-dialog v-model="showCreateCategoryModal" :title="newCategory.level === 1 ? '新建一级分类' : newCategory.level === 2 ? '新建二级分类' : '新建三级分类'" width="400px">
       <el-form :model="newCategory" label-width="100px">
@@ -1186,6 +1222,13 @@ const editingBook = ref({});
 const bookFirstCategories = ref([]);
 const bookSecondCategories = ref([]);
 const bookThirdCategories = ref([]);
+
+// 书籍批量选择与删除状态
+const selectedBookIds = ref([]);
+const deleteQuestionsChecked = ref(true);
+const showDeleteBookDialog = ref(false);
+const deletingBookIds = ref([]);
+const deletingBookNames = ref([]);
 
 // 按科目过滤一级分类
 const filteredFirstCategories = computed(() => {
@@ -1948,7 +1991,39 @@ const showAddBook = async () => {
 
 const editBook = async (book) => {
     editingBook.value = { ...book };
-    await loadBookCategories();
+    
+    // 先加载一级分类
+    try {
+        const res = await publicApi.getPublicCategories({ level: 1 });
+        bookFirstCategories.value = res.data || [];
+    } catch (e) {
+        console.error('获取一级分类失败:', e);
+    }
+    
+    // 如果有科目，按 subject 加载二级分类
+    if (book.subject) {
+        try {
+            const secondRes = await publicApi.getPublicCategories({ subject: book.subject, level: 2 });
+            bookSecondCategories.value = secondRes.data || [];
+        } catch (e) {
+            console.error('获取二级分类失败:', e);
+        }
+    } else {
+        bookSecondCategories.value = [];
+    }
+    
+    // 如果有二级分类，加载三级分类
+    if (book.second_category_id) {
+        try {
+            const thirdRes = await publicApi.getPublicCategories({ parentId: book.second_category_id });
+            bookThirdCategories.value = thirdRes.data || [];
+        } catch (e) {
+            console.error('获取三级分类失败:', e);
+        }
+    } else {
+        bookThirdCategories.value = [];
+    }
+    
     showBookModal.value = true;
 };
 
@@ -2055,30 +2130,56 @@ const saveBook = async () => {
     }
 };
 
-const handleDeleteBook = async (book) => {
+const handleDeleteBook = (book) => {
+    deletingBookIds.value = [book.id];
+    deletingBookNames.value = [book.name];
+    deleteQuestionsChecked.value = true;
+    showDeleteBookDialog.value = true;
+};
+
+const handleBookSelectionChange = (val) => {
+    selectedBookIds.value = val.map(v => v.id);
+};
+
+const handleBatchDeleteBooks = () => {
+    if (selectedBookIds.value.length === 0) {
+        ElMessage.warning('请先选择要删除的书籍');
+        return;
+    }
+    const selectedBooks = filteredBooks.value.filter(b => selectedBookIds.value.includes(b.id));
+    deletingBookIds.value = [...selectedBookIds.value];
+    deletingBookNames.value = selectedBooks.map(b => b.name);
+    deleteQuestionsChecked.value = true;
+    showDeleteBookDialog.value = true;
+};
+
+const confirmDeleteBook = async () => {
     try {
-        await ElMessageBox.confirm(
-            `确定要删除书籍/试卷 "${book.name}" 吗？\n\n警告：这将同时删除该书籍下的所有章节和题目，此操作不可恢复！`,
-            '确认删除',
-            {
-                confirmButtonText: '确定删除',
-                cancelButtonText: '取消',
-                type: 'warning',
-                confirmButtonClass: 'el-button--danger'
-            }
-        );
-        
-        await publicApi.deleteBook(book.id);
-        ElMessage.success('删除成功');
-        // Refresh books
-        const subject = selectedSubject.value;
-        const res = await publicApi.getPublicBooks({ subject });
-        books.value = res.data || [];
-    } catch (e) {
-        if (e !== 'cancel') {
-            console.error('删除失败:', e);
-            ElMessage.error('删除失败');
+        if (deletingBookIds.value.length === 1) {
+            await publicApi.deleteBook(deletingBookIds.value[0], deleteQuestionsChecked.value);
+        } else {
+            await publicApi.batchDeleteBooks(deletingBookIds.value, deleteQuestionsChecked.value);
         }
+        ElMessage.success(deleteQuestionsChecked.value ? '删除成功' : '删除成功，题目已保留');
+        showDeleteBookDialog.value = false;
+        selectedBookIds.value = [];
+        // 刷新书籍列表
+        await loadBooks();
+    } catch (e) {
+        console.error('删除失败:', e);
+        ElMessage.error('删除失败: ' + (e.response?.data?.message || e.message));
+    }
+};
+
+const toggleBookStatus = async (book) => {
+    try {
+        const newStatus = book.status === 1 ? 0 : 1;
+        await publicApi.toggleBookStatus(book.id, newStatus);
+        ElMessage.success(newStatus === 1 ? '上架成功' : '下架成功');
+        await loadBooks();
+    } catch (e) {
+        console.error('状态切换失败:', e);
+        ElMessage.error('操作失败');
     }
 };
 

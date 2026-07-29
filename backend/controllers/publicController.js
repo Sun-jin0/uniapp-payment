@@ -1902,25 +1902,48 @@ exports.adminAddBook = async (req, res) => {
 // 管理员接口 - 删除书目
 exports.adminDeleteBook = async (req, res) => {
   try {
-    const { id } = req.body;
+    const { id, deleteQuestions = true } = req.body;
     if (!id) return res.status(400).json(errorResponse('ID不能为空'));
 
-    // 开启事务进行级联删除
+    // 确保 bookId 列允许 NULL（保留题目时需要）
+    try {
+      await pool.query('ALTER TABLE public_questions MODIFY COLUMN bookId INT NULL');
+      await pool.query('ALTER TABLE public_questions MODIFY COLUMN chapterId INT NULL');
+    } catch (e) { /* 列可能已允许 NULL */ }
+
     const connection = await pool.getConnection();
     await connection.beginTransaction();
 
     try {
-      // 1. 删除该书籍下的所有题目
-      await connection.query('DELETE FROM public_questions WHERE bookId = ?', [id]);
-      
-      // 2. 删除该书籍下的所有章节
+      if (deleteQuestions) {
+        // 级联删除题目关联数据（每条单独 try-catch，表不存在则跳过）
+        const safeDelete = async (sql, params) => {
+          try { await connection.query(sql, params); } catch (e) { /* 表不存在则跳过 */ }
+        };
+        await safeDelete('DELETE FROM public_favorite_questions WHERE questionId IN (SELECT id FROM public_questions WHERE bookId = ?)', [id]);
+        await safeDelete('DELETE FROM public_wrong_questions WHERE questionId IN (SELECT id FROM public_questions WHERE bookId = ?)', [id]);
+        await safeDelete('DELETE FROM public_answer_records WHERE questionId IN (SELECT id FROM public_questions WHERE bookId = ?)', [id]);
+        await safeDelete('DELETE FROM public_question_stats WHERE questionId IN (SELECT id FROM public_questions WHERE bookId = ?)', [id]);
+        await safeDelete('DELETE FROM public_user_progress WHERE bookId = ?', [id]);
+        await safeDelete('DELETE FROM public_feedback WHERE questionId IN (SELECT id FROM public_questions WHERE bookId = ?)', [id]);
+        await safeDelete('DELETE FROM public_note_likes WHERE noteId IN (SELECT id FROM public_notes WHERE questionId IN (SELECT id FROM public_questions WHERE bookId = ?))', [id]);
+        await safeDelete('DELETE FROM public_notes WHERE questionId IN (SELECT id FROM public_questions WHERE bookId = ?)', [id]);
+        // 删除题目
+        await connection.query('DELETE FROM public_questions WHERE bookId = ?', [id]);
+      } else {
+        // 保留题目：将 bookId 和 chapterId 置为 NULL
+        await connection.query('UPDATE public_questions SET bookId = NULL, chapterId = NULL, eid = NULL WHERE bookId = ?', [id]);
+      }
+
+      // 删除章节
       await connection.query('DELETE FROM public_chapters WHERE book_id = ?', [id]);
-      
-      // 3. 删除书籍本身
+      // 删除书籍
       await connection.query('DELETE FROM public_books WHERE id = ?', [id]);
-      
+
       await connection.commit();
-      res.json(successResponse(null, '删除成功，已级联删除该书籍下的所有章节和题目'));
+      res.json(successResponse(null, deleteQuestions
+        ? '删除成功，已级联删除该书籍下的所有章节和题目'
+        : '删除成功，该书籍下的题目已保留'));
     } catch (err) {
       await connection.rollback();
       throw err;
@@ -1929,6 +1952,68 @@ exports.adminDeleteBook = async (req, res) => {
     }
   } catch (error) {
     console.error('adminDeleteBook error:', error);
+    res.status(500).json(errorResponse('服务器错误: ' + error.message));
+  }
+};
+
+// 管理员接口 - 批量删除书目
+exports.adminBatchDeleteBooks = async (req, res) => {
+  try {
+    const { ids, deleteQuestions = true } = req.body;
+    if (!ids || !Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json(errorResponse('请提供要删除的书籍ID列表'));
+    }
+    if (ids.length > 50) {
+      return res.status(400).json(errorResponse('单次最多删除50本书籍'));
+    }
+
+    // 确保 bookId 列允许 NULL
+    try {
+      await pool.query('ALTER TABLE public_questions MODIFY COLUMN bookId INT NULL');
+      await pool.query('ALTER TABLE public_questions MODIFY COLUMN chapterId INT NULL');
+    } catch (e) { /* 列可能已允许 NULL */ }
+
+    const connection = await pool.getConnection();
+    await connection.beginTransaction();
+
+    try {
+      const placeholders = ids.map(() => '?').join(',');
+
+      if (deleteQuestions) {
+        // 级联删除题目关联数据（每条单独 try-catch，表不存在则跳过）
+        const safeDelete = async (sql, params) => {
+          try { await connection.query(sql, params); } catch (e) { /* 表不存在则跳过 */ }
+        };
+        await safeDelete(`DELETE FROM public_favorite_questions WHERE questionId IN (SELECT id FROM public_questions WHERE bookId IN (${placeholders}))`, ids);
+        await safeDelete(`DELETE FROM public_wrong_questions WHERE questionId IN (SELECT id FROM public_questions WHERE bookId IN (${placeholders}))`, ids);
+        await safeDelete(`DELETE FROM public_answer_records WHERE questionId IN (SELECT id FROM public_questions WHERE bookId IN (${placeholders}))`, ids);
+        await safeDelete(`DELETE FROM public_question_stats WHERE questionId IN (SELECT id FROM public_questions WHERE bookId IN (${placeholders}))`, ids);
+        await safeDelete(`DELETE FROM public_user_progress WHERE bookId IN (${placeholders})`, ids);
+        await safeDelete(`DELETE FROM public_feedback WHERE questionId IN (SELECT id FROM public_questions WHERE bookId IN (${placeholders}))`, ids);
+        await safeDelete(`DELETE FROM public_note_likes WHERE noteId IN (SELECT id FROM public_notes WHERE questionId IN (SELECT id FROM public_questions WHERE bookId IN (${placeholders})))`, ids);
+        await safeDelete(`DELETE FROM public_notes WHERE questionId IN (SELECT id FROM public_questions WHERE bookId IN (${placeholders}))`, ids);
+        // 删除题目
+        await connection.query(`DELETE FROM public_questions WHERE bookId IN (${placeholders})`, ids);
+      } else {
+        // 保留题目：将 bookId 和 chapterId 置为 NULL
+        await connection.query(`UPDATE public_questions SET bookId = NULL, chapterId = NULL, eid = NULL WHERE bookId IN (${placeholders})`, ids);
+      }
+
+      // 删除章节
+      await connection.query(`DELETE FROM public_chapters WHERE book_id IN (${placeholders})`, ids);
+      // 删除书籍
+      await connection.query(`DELETE FROM public_books WHERE id IN (${placeholders})`, ids);
+
+      await connection.commit();
+      res.json(successResponse(null, `成功删除 ${ids.length} 本书籍` + (deleteQuestions ? '及关联题目' : '，题目已保留')));
+    } catch (err) {
+      await connection.rollback();
+      throw err;
+    } finally {
+      connection.release();
+    }
+  } catch (error) {
+    console.error('adminBatchDeleteBooks error:', error);
     res.status(500).json(errorResponse('服务器错误: ' + error.message));
   }
 };

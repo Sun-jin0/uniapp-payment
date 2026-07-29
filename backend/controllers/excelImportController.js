@@ -300,18 +300,18 @@ exports.importFromExcel = async (req, res) => {
 
         // 根据章节名称自动创建章节并获取eid
         let resolvedEid = null;
-        // 如果Excel中有eid列，先验证该章节是否存在
+        // 如果Excel中有eid列，先验证该章节是否存在且属于当前书籍
         if (eid) {
           const parsedEid = parseInt(eid);
           if (!isNaN(parsedEid)) {
             const [existCh] = await pool.query(
-              'SELECT id FROM public_chapters WHERE id = ? LIMIT 1',
-              [parsedEid]
+              'SELECT id FROM public_chapters WHERE id = ? AND book_id = ? LIMIT 1',
+              [parsedEid, targetBookId]
             );
             if (existCh.length > 0) {
               resolvedEid = parsedEid;
             }
-            // eid不存在时，不清零，继续尝试从章节名称创建
+            // eid不存在或不属于当前书籍时，不清零，继续尝试从章节名称创建
           }
         }
         if (!resolvedEid && (chapterL1 || chapterL2 || chapterL3)) {
@@ -321,6 +321,7 @@ exports.importFromExcel = async (req, res) => {
           } else {
             try {
               // 创建或查找一级章节
+              // 如果 chapterL1 为空但 chapterL2 有值，则 chapterL2 作为顶级章节（level=1）
               let l1Chapter = null;
               if (chapterL1) {
                 const [existing1] = await pool.query(
@@ -339,36 +340,56 @@ exports.importFromExcel = async (req, res) => {
               }
 
               // 创建或查找二级章节
+              // 灵活处理：如果 chapterL2 有值但 chapterL1 为空，则 L2 作为顶级章节
+              // 如果 chapterL2 有值且 L1 存在，则 L2 的 parent_id 为 L1
               let l2Chapter = null;
-              if (chapterL2 && l1Chapter) {
+              if (chapterL2) {
+                const l2ParentId = l1Chapter ? l1Chapter.id : null;
+                const l2Level = l1Chapter ? 2 : 1; // 没有L1时，L2作为顶级（level=1）
                 const [existing2] = await pool.query(
-                  'SELECT id FROM public_chapters WHERE book_id = ? AND name = ? AND level = 2 AND parent_id = ? LIMIT 1',
-                  [targetBookId, chapterL2, l1Chapter.id]
+                  'SELECT id FROM public_chapters WHERE book_id = ? AND name = ? AND level = ? AND (parent_id = ? OR (parent_id IS NULL AND ? IS NULL)) LIMIT 1',
+                  [targetBookId, chapterL2, l2Level, l2ParentId, l2ParentId]
                 );
                 if (existing2.length > 0) {
                   l2Chapter = existing2[0];
                 } else {
                   const [r2] = await pool.query(
-                    'INSERT INTO public_chapters (book_id, name, level, parent_id, sort_order) VALUES (?, ?, 2, ?, 0)',
-                    [targetBookId, chapterL2, l1Chapter.id]
+                    'INSERT INTO public_chapters (book_id, name, level, parent_id, sort_order) VALUES (?, ?, ?, ?, 0)',
+                    [targetBookId, chapterL2, l2Level, l2ParentId]
                   );
                   l2Chapter = { id: r2.insertId };
                 }
               }
 
               // 创建或查找三级章节
+              // 灵活处理：如果 chapterL3 有值但 chapterL2 为空，则 L3 挂在 L1 下（如果有）
+              // 如果 L1 和 L2 都为空，则 L3 作为顶级章节
               let l3Chapter = null;
-              if (chapterL3 && l2Chapter) {
+              if (chapterL3) {
+                let l3ParentId, l3Level;
+                if (l2Chapter) {
+                  // 正常层级：L3 的 parent 是 L2
+                  l3ParentId = l2Chapter.id;
+                  l3Level = l2Chapter.level + 1;
+                } else if (l1Chapter) {
+                  // 没有 L2，L3 直接挂在 L1 下
+                  l3ParentId = l1Chapter.id;
+                  l3Level = 2;
+                } else {
+                  // L1 和 L2 都没有，L3 作为顶级章节
+                  l3ParentId = null;
+                  l3Level = 1;
+                }
                 const [existing3] = await pool.query(
-                  'SELECT id FROM public_chapters WHERE book_id = ? AND name = ? AND level = 3 AND parent_id = ? LIMIT 1',
-                  [targetBookId, chapterL3, l2Chapter.id]
+                  'SELECT id FROM public_chapters WHERE book_id = ? AND name = ? AND level = ? AND (parent_id = ? OR (parent_id IS NULL AND ? IS NULL)) LIMIT 1',
+                  [targetBookId, chapterL3, l3Level, l3ParentId, l3ParentId]
                 );
                 if (existing3.length > 0) {
                   l3Chapter = existing3[0];
                 } else {
                   const [r3] = await pool.query(
-                    'INSERT INTO public_chapters (book_id, name, level, parent_id, sort_order) VALUES (?, ?, 3, ?, 0)',
-                    [targetBookId, chapterL3, l2Chapter.id]
+                    'INSERT INTO public_chapters (book_id, name, level, parent_id, sort_order) VALUES (?, ?, ?, ?, 0)',
+                    [targetBookId, chapterL3, l3Level, l3ParentId]
                   );
                   l3Chapter = { id: r3.insertId };
                 }

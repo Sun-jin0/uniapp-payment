@@ -58,6 +58,7 @@ router.get('/admin/question-bank/books', adminAuth, publicController.adminGetBoo
 router.post('/admin/question-bank/books/add', adminAuth, publicController.adminAddBook);
 router.post('/admin/question-bank/books/update', adminAuth, publicController.adminUpdateBook);
 router.post('/admin/question-bank/books/delete', adminAuth, publicController.adminDeleteBook);
+router.post('/admin/question-bank/books/batch-delete', adminAuth, publicController.adminBatchDeleteBooks);
 router.post('/admin/question-bank/books/toggle-status', adminAuth, publicController.adminToggleBookStatus);
 
 // 章节管理

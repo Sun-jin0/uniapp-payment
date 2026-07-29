@@ -344,7 +344,7 @@ Parser.prototype.parseStyle = function (node) {
  */
 Parser.prototype.onTagName = function (name) {
   if (!name) return
-  this.tagName = this.xml ? name : name.toLowerCase()
+  this.tagName = this.xml ? name : (name || '').toLowerCase()
   if (this.tagName === 'svg') {
     this.xml = (this.xml || 0) + 1 // svg 标签内大小写敏感
     config.ignoreTags.style = undefined // svg 标签内 style 可用
@@ -406,6 +406,11 @@ Parser.prototype.onAttrVal = function (val) {
  * @private
  */
 Parser.prototype.onOpenTag = function (selfClose) {
+  // 如果没有有效的标签名，跳过此标签
+  if (!this.tagName) {
+    this.attrs = Object.create(null)
+    return
+  }
   // 拼装 node
   const node = Object.create(null)
   node.name = this.tagName
@@ -630,6 +635,7 @@ Parser.prototype.onOpenTag = function (selfClose) {
  */
 Parser.prototype.onCloseTag = function (name) {
   // 依次出栈到匹配为止
+  if (!name) return
   name = this.xml ? name : name.toLowerCase()
   let i
   for (i = this.stack.length; i--;) {
