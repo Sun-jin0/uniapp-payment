@@ -343,9 +343,10 @@ exports.importFromExcel = async (req, res) => {
               // 灵活处理：如果 chapterL2 有值但 chapterL1 为空，则 L2 作为顶级章节
               // 如果 chapterL2 有值且 L1 存在，则 L2 的 parent_id 为 L1
               let l2Chapter = null;
+              let l2Level = 0; // 记录L2实际level，供L3使用
               if (chapterL2) {
                 const l2ParentId = l1Chapter ? l1Chapter.id : null;
-                const l2Level = l1Chapter ? 2 : 1; // 没有L1时，L2作为顶级（level=1）
+                l2Level = l1Chapter ? 2 : 1; // 没有L1时，L2作为顶级（level=1）
                 const [existing2] = await pool.query(
                   'SELECT id FROM public_chapters WHERE book_id = ? AND name = ? AND level = ? AND (parent_id = ? OR (parent_id IS NULL AND ? IS NULL)) LIMIT 1',
                   [targetBookId, chapterL2, l2Level, l2ParentId, l2ParentId]
@@ -368,9 +369,9 @@ exports.importFromExcel = async (req, res) => {
               if (chapterL3) {
                 let l3ParentId, l3Level;
                 if (l2Chapter) {
-                  // 正常层级：L3 的 parent 是 L2
+                  // L3 的 parent 是 L2，level = L2.level + 1
                   l3ParentId = l2Chapter.id;
-                  l3Level = l2Chapter.level + 1;
+                  l3Level = l2Level + 1;
                 } else if (l1Chapter) {
                   // 没有 L2，L3 直接挂在 L1 下
                   l3ParentId = l1Chapter.id;
