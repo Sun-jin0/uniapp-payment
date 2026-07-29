@@ -1905,12 +1905,6 @@ exports.adminDeleteBook = async (req, res) => {
     const { id, deleteQuestions = true } = req.body;
     if (!id) return res.status(400).json(errorResponse('ID不能为空'));
 
-    // 确保 bookId 列允许 NULL（保留题目时需要）
-    try {
-      await pool.query('ALTER TABLE public_questions MODIFY COLUMN bookId INT NULL');
-      await pool.query('ALTER TABLE public_questions MODIFY COLUMN chapterId INT NULL');
-    } catch (e) { /* 列可能已允许 NULL */ }
-
     const connection = await pool.getConnection();
     await connection.beginTransaction();
 
@@ -1966,12 +1960,6 @@ exports.adminBatchDeleteBooks = async (req, res) => {
     if (ids.length > 50) {
       return res.status(400).json(errorResponse('单次最多删除50本书籍'));
     }
-
-    // 确保 bookId 列允许 NULL
-    try {
-      await pool.query('ALTER TABLE public_questions MODIFY COLUMN bookId INT NULL');
-      await pool.query('ALTER TABLE public_questions MODIFY COLUMN chapterId INT NULL');
-    } catch (e) { /* 列可能已允许 NULL */ }
 
     const connection = await pool.getConnection();
     await connection.beginTransaction();
