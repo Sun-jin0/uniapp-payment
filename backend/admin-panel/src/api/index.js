@@ -515,7 +515,7 @@ Object.assign(adminApi, {
   // Nav Public Category Management（导航管理专用，带关联检查）
   createNavPublicCategory: (data) => service.post('/admin/public-categories', data),
   updateNavPublicCategory: (id, data) => service.put(`/admin/public-categories/${id}`, data),
-  deleteNavPublicCategory: (id) => service.delete(`/admin/public-categories/${id}`),
+  deleteNavPublicCategory: (id, params) => service.delete(`/admin/public-categories/${id}`, { params }),
 
   // 会员管理 (membership-admin 同款功能)
   getMembershipStats: () => service.get('/admin/membership/stats'),

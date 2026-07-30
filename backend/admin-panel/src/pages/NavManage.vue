@@ -38,14 +38,36 @@
       <div class="category-main">
         <div class="section-header">
           <span class="title">右侧子项 ({{ activeSubjectName }})</span>
+          <div class="section-header-actions">
+            <el-button
+              v-if="!batchMode"
+              size="small"
+              :disabled="!selectedSubjectId || categories.length === 0"
+              @click="enterBatchMode"
+            >批量选择</el-button>
+            <template v-else>
+              <el-button size="small" type="warning" @click="selectZeroBooks">选择0本</el-button>
+              <el-button size="small" @click="exitBatchMode">取消</el-button>
+            </template>
+            <el-button
+              type="primary"
+              size="small"
+              :disabled="!selectedSubjectId || batchMode"
+              @click="openCategoryModal()"
+            >
+              <el-icon><Plus /></el-icon>添加子项
+            </el-button>
+          </div>
+        </div>
+        <!-- 批量操作栏 -->
+        <div v-if="batchMode" class="batch-bar">
+          <span>已选 <strong>{{ batchSelectedIds.size }}</strong> 项</span>
           <el-button
-            type="primary"
+            type="danger"
             size="small"
-            :disabled="!selectedSubjectId"
-            @click="openCategoryModal()"
-          >
-            <el-icon><Plus /></el-icon>添加子项
-          </el-button>
+            :disabled="batchSelectedIds.size === 0"
+            @click="batchDeleteSelected"
+          >删除选中</el-button>
         </div>
         <el-scrollbar class="category-list-scrollbar">
           <div v-if="categories.length === 0 && selectedSubjectId" class="empty-tip">暂无分类</div>
@@ -53,16 +75,27 @@
           <div v-for="cat in categories" :key="cat.id" class="cat-group">
             <div class="cat-row cat-level-2" :class="{ 'is-public': cat.is_public }">
               <div class="cat-row-left">
+                <el-checkbox
+                  v-if="batchMode"
+                  :model-value="batchSelectedIds.has(cat.id)"
+                  @change="(val) => toggleBatchSelect(cat.id, val)"
+                  class="batch-checkbox"
+                />
                 <el-icon v-if="cat.children && cat.children.length" class="expand-icon" @click="toggleExpand(cat)">
                   <ArrowDown v-if="expandedIds.has(cat.id)" />
                   <ArrowRight v-else />
                 </el-icon>
-                <span class="expand-placeholder" v-else></span>
+                <span class="expand-placeholder" v-else-if="!batchMode"></span>
                 <span class="cat-name">{{ cat.name }}</span>
                 <el-tag v-if="cat.is_public" size="small" type="warning">公共</el-tag>
                 <el-tag v-else size="small" type="info">非公共</el-tag>
+                <el-tag
+                  size="small"
+                  :type="(cat.bookCount || 0) > 0 ? 'success' : 'danger'"
+                  class="book-count-tag"
+                >{{ cat.bookCount || 0 }}本</el-tag>
               </div>
-              <div class="cat-row-right">
+              <div class="cat-row-right" v-if="!batchMode">
                 <span class="cat-meta">ID: {{ cat.rawId || cat.id }}</span>
                 <span class="cat-meta" v-if="cat.page_path">{{ cat.page_path }}</span>
                 <el-button size="small" text type="primary" @click="openCategoryModal(cat)">编辑</el-button>
@@ -78,11 +111,22 @@
             <div v-if="cat.children && cat.children.length && expandedIds.has(cat.id)" class="cat-children">
               <div v-for="child in cat.children" :key="child.id" class="cat-row cat-level-3">
                 <div class="cat-row-left">
-                  <span class="tree-line"></span>
+                  <el-checkbox
+                    v-if="batchMode"
+                    :model-value="batchSelectedIds.has(child.id)"
+                    @change="(val) => toggleBatchSelect(child.id, val)"
+                    class="batch-checkbox"
+                  />
+                  <span class="tree-line" v-if="!batchMode"></span>
                   <span class="cat-name">{{ child.name }}</span>
                   <el-tag size="small" type="success">三级</el-tag>
+                  <el-tag
+                    size="small"
+                    :type="(child.bookCount || 0) > 0 ? 'success' : 'danger'"
+                    class="book-count-tag"
+                  >{{ child.bookCount || 0 }}本</el-tag>
                 </div>
-                <div class="cat-row-right">
+                <div class="cat-row-right" v-if="!batchMode">
                   <span class="cat-meta">ID: {{ String(child.id).replace('public_', '') }}</span>
                   <el-button size="small" text type="primary" @click="openCategoryModal(child)">编辑</el-button>
                   <el-button size="small" text type="danger" @click="confirmDeleteCategory(child)">删除</el-button>
@@ -211,6 +255,10 @@ const selectedSubjectId = ref(null)
 const loadingCategories = ref(false)
 const expandedIds = ref(new Set())
 
+// 批量选择模式
+const batchMode = ref(false)
+const batchSelectedIds = ref(new Set())
+
 const subjectDialogVisible = ref(false)
 const categoryDialogVisible = ref(false)
 const subCategoryDialogVisible = ref(false)
@@ -301,6 +349,140 @@ const toggleExpand = (cat) => {
     ids.add(cat.id)
   }
   expandedIds.value = ids
+}
+
+// 批量选择模式
+const enterBatchMode = () => {
+  batchMode.value = true
+  batchSelectedIds.value = new Set()
+}
+
+const exitBatchMode = () => {
+  batchMode.value = false
+  batchSelectedIds.value = new Set()
+}
+
+const toggleBatchSelect = (id, val) => {
+  const ids = new Set(batchSelectedIds.value)
+  if (val) {
+    ids.add(id)
+    // 如果是二级分类，自动选中其所有子分类
+    const cat = categories.value.find(c => c.id === id)
+    if (cat && cat.children && cat.children.length) {
+      cat.children.forEach(child => ids.add(child.id))
+    }
+  } else {
+    ids.delete(id)
+    // 如果是二级分类，自动取消其所有子分类
+    const cat = categories.value.find(c => c.id === id)
+    if (cat && cat.children && cat.children.length) {
+      cat.children.forEach(child => ids.delete(child.id))
+    }
+  }
+  batchSelectedIds.value = ids
+}
+
+const selectZeroBooks = () => {
+  const ids = new Set()
+  // 收集所有0本的二级和三级分类
+  categories.value.forEach(cat => {
+    if ((cat.bookCount || 0) === 0) {
+      ids.add(cat.id)
+    }
+    if (cat.children && cat.children.length) {
+      cat.children.forEach(child => {
+        if ((child.bookCount || 0) === 0) {
+          ids.add(child.id)
+        }
+      })
+    }
+  })
+  batchSelectedIds.value = ids
+}
+
+const batchDeleteSelected = async () => {
+  const ids = batchSelectedIds.value
+  if (ids.size === 0) return
+
+  try {
+    await ElMessageBox.confirm(
+      `确定要删除选中的 ${ids.size} 个分类吗？含子分类的分类将级联删除子分类。此操作不可撤销。`,
+      '批量删除确认',
+      { confirmButtonText: '确定删除', cancelButtonText: '取消', type: 'warning' }
+    )
+  } catch {
+    return
+  }
+
+  let successCount = 0
+  let failCount = 0
+  const errors = []
+
+  // 收集所有分类（二级+三级）的映射
+  const allCats = []
+  categories.value.forEach(cat => {
+    allCats.push(cat)
+    if (cat.children && cat.children.length) {
+      allCats.push(...cat.children)
+    }
+  })
+
+  // 找出父级也被选中的子分类ID（这些会被cascade删除，无需单独处理）
+  const parentSelectedChildIds = new Set()
+  categories.value.forEach(cat => {
+    if (ids.has(cat.id) && cat.children && cat.children.length) {
+      cat.children.forEach(child => parentSelectedChildIds.add(child.id))
+    }
+  })
+
+  // 分离二级和三级分类
+  const level2ToDelete = []
+  const level3ToDelete = []
+  for (const id of ids) {
+    const cat = allCats.find(c => c.id === id)
+    if (!cat) continue
+    // 跳过父级也被选中的子分类（会被cascade自动删除）
+    if (parentSelectedChildIds.has(id)) continue
+    if (cat.level === 3) {
+      level3ToDelete.push(cat)
+    } else {
+      level2ToDelete.push(cat)
+    }
+  }
+
+  // 先删三级，再删二级
+  const deleteList = [...level3ToDelete, ...level2ToDelete]
+
+  for (const cat of deleteList) {
+    try {
+      if (cat.is_public) {
+        const realId = String(cat.id).replace('public_', '')
+        await adminApi.deleteNavPublicCategory(realId, { cascade: 'true' })
+      } else {
+        await adminApi.deleteNavCategory(cat.id)
+      }
+      successCount++
+    } catch (error) {
+      // 404 表示分类已不存在，视为成功
+      if (error.response?.status === 404) {
+        successCount++
+        continue
+      }
+      failCount++
+      const msg = error.response?.data?.message || error.message
+      errors.push(`${cat.name}: ${msg}`)
+    }
+  }
+
+  if (successCount > 0) {
+    ElMessage.success(`成功删除 ${successCount} 个分类`)
+  }
+  if (failCount > 0) {
+    ElMessage.warning(`${failCount} 个删除失败: ${errors.slice(0, 3).join('；')}`)
+  }
+
+  exitBatchMode()
+  loadCategories(selectedSubjectId.value)
 }
 
 // Subject Actions
@@ -529,7 +711,25 @@ const saveCategory = async () => {
 const confirmDeleteCategory = (cat) => {
   // 检查是否有子分类
   if (cat.children && cat.children.length > 0) {
-    ElMessage.warning(`请先删除 "${cat.name}" 下的 ${cat.children.length} 个子分类`)
+    ElMessageBox.confirm(
+      `"${cat.name}" 下有 ${cat.children.length} 个子分类，将一并删除，确定继续吗？`,
+      '级联删除确认',
+      { confirmButtonText: '确定删除', cancelButtonText: '取消', type: 'warning' }
+    ).then(async () => {
+      try {
+        if (cat.is_public) {
+          const realId = String(cat.id).replace('public_', '')
+          await adminApi.deleteNavPublicCategory(realId, { cascade: 'true' })
+        } else {
+          await adminApi.deleteNavCategory(cat.id)
+        }
+        ElMessage.success('已删除')
+        loadCategories(selectedSubjectId.value)
+      } catch (error) {
+        console.error('删除子项失败:', error)
+        ElMessage.error('删除失败: ' + (error.response?.data?.message || error.message))
+      }
+    })
     return
   }
   
@@ -664,6 +864,34 @@ onMounted(() => {
   font-weight: 600;
   font-size: 14px;
   color: #303133;
+}
+
+.section-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 批量操作栏 */
+.batch-bar {
+  padding: 8px 16px;
+  background: #fdf6ec;
+  border-bottom: 1px solid #f0d9b5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  color: #e6a23c;
+}
+
+.batch-checkbox {
+  margin-right: 4px;
+  flex-shrink: 0;
+}
+
+/* 书籍数量标签 */
+.book-count-tag {
+  margin-left: 4px;
 }
 
 .subject-list-scrollbar {

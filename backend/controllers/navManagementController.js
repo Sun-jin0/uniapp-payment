@@ -171,6 +171,31 @@ const getNavCategories = async (req, res) => {
         );
         thirdLevelCats = thirdCats;
       }
+
+      // 批量获取二级和三级分类的书籍数量
+      const allSecondIds = publicCats.map(c => c.id);
+      const allThirdIds = thirdLevelCats.map(c => c.id);
+      
+      const secondBookCountMap = {};
+      const thirdBookCountMap = {};
+      
+      if (allSecondIds.length > 0) {
+        const placeholders = allSecondIds.map(() => '?').join(',');
+        const [secondCounts] = await pool.query(
+          `SELECT second_category_id as cat_id, COUNT(*) as book_count FROM public_books WHERE second_category_id IN (${placeholders}) GROUP BY second_category_id`,
+          allSecondIds
+        );
+        secondCounts.forEach(r => { secondBookCountMap[r.cat_id] = r.book_count; });
+      }
+      
+      if (allThirdIds.length > 0) {
+        const placeholders = allThirdIds.map(() => '?').join(',');
+        const [thirdCounts] = await pool.query(
+          `SELECT third_category_id as cat_id, COUNT(*) as book_count FROM public_books WHERE third_category_id IN (${placeholders}) GROUP BY third_category_id`,
+          allThirdIds
+        );
+        thirdCounts.forEach(r => { thirdBookCountMap[r.cat_id] = r.book_count; });
+      }
       
       const formattedPublicCats = publicCats.map(cat => {
         // 找到该二级分类下的三级分类
@@ -183,6 +208,7 @@ const getNavCategories = async (req, res) => {
             source: 'public',
             level: 3,
             is_public: 1,
+            bookCount: thirdBookCountMap[tc.id] || 0,
             children: []
           }));
         return {
@@ -192,6 +218,7 @@ const getNavCategories = async (req, res) => {
           source: 'public',
           level: 2,
           is_public: 1,
+          bookCount: secondBookCountMap[cat.id] || 0,
           children
         };
       });
@@ -208,6 +235,7 @@ const getNavCategories = async (req, res) => {
       is_public: 0,  // nav_categories 表中的分类一定是非公共题库
       source: 'nav',
       level: 2,
+      bookCount: 0,
       children: []
     }));
 
@@ -366,6 +394,7 @@ const updatePublicCategory = async (req, res) => {
 const deletePublicCategory = async (req, res) => {
   try {
     let { id } = req.params;
+    const { cascade } = req.query; // cascade=true 时级联删除子分类
     
     // Handle prefixed ID
     if (typeof id === 'string' && id.startsWith('public_')) {
@@ -417,10 +446,30 @@ const deletePublicCategory = async (req, res) => {
         [id]
       );
       if (children.length > 0) {
-        const childNames = children.map(c => c.name).join('、');
-        return res.status(400).json(errorResponse(
-          `该分类下有 ${children.length} 个子分类（${childNames}），请先删除子分类`
-        ));
+        if (cascade === 'true') {
+          // 级联删除：先检查子分类下是否有书籍
+          const childIds = children.map(c => c.id);
+          const placeholders = childIds.map(() => '?').join(',');
+          const [childBooks] = await pool.query(
+            `SELECT id, COALESCE(title, name) as display_name FROM public_books WHERE third_category_id IN (${placeholders})`,
+            childIds
+          );
+          if (childBooks.length > 0) {
+            return res.status(400).json(errorResponse(
+              `子分类下有 ${childBooks.length} 本关联书籍，请先移除这些书籍`
+            ));
+          }
+          // 删除所有子分类
+          await pool.query(
+            `DELETE FROM public_categories WHERE parentId = ? AND level = 3`,
+            [id]
+          );
+        } else {
+          const childNames = children.map(c => c.name).join('、');
+          return res.status(400).json(errorResponse(
+            `该分类下有 ${children.length} 个子分类（${childNames}），请先删除子分类`
+          ));
+        }
       }
     }
     
