@@ -24,10 +24,10 @@ class HomepageCard {
   }
 
   static async create(data) {
-    const { title, category, description, icon, text_icon, color, url, image_url, height, sort_order, is_active, is_tab } = data;
+    const { title, category, description, icon, text_icon, color, url, image_url, height, sort_order, is_active, is_tab, nav_category_id } = data;
     const [result] = await pool.query(
-      'INSERT INTO homepage_cards (title, category, description, icon, text_icon, color, url, image_url, height, sort_order, is_active, is_tab) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [title, category || 'public', description, icon, text_icon, color, url, image_url, height || 100, sort_order || 0, is_active ?? 1, is_tab ?? 0]
+      'INSERT INTO homepage_cards (title, category, description, icon, text_icon, color, url, image_url, height, sort_order, is_active, is_tab, nav_category_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [title, category || 'public', description, icon, text_icon, color, url, image_url, height || 100, sort_order || 0, is_active ?? 1, is_tab ?? 0, nav_category_id || null]
     );
     return result.insertId;
   }
@@ -37,7 +37,7 @@ class HomepageCard {
     const values = [];
     
     // 只更新提供的字段
-    const allowedFields = ['title', 'category', 'description', 'icon', 'text_icon', 'color', 'url', 'image_url', 'height', 'sort_order', 'is_active', 'is_tab'];
+    const allowedFields = ['title', 'category', 'description', 'icon', 'text_icon', 'color', 'url', 'image_url', 'height', 'sort_order', 'is_active', 'is_tab', 'nav_category_id'];
     
     for (const field of allowedFields) {
       if (data[field] !== undefined) {

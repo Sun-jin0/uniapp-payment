@@ -98,6 +98,7 @@ export const adminApi = {
   
   // 首页卡片
   getHomepageCards: () => service.get('/admin/homepage-cards'),
+  getHomepageCardNavOptions: () => service.get('/admin/homepage-cards/nav-options'),
   updateHomepageCard: (id, data) => service.put(`/admin/homepage-cards/${id}`, data),
   createHomepageCard: (data) => service.post('/admin/homepage-cards', data),
   deleteHomepageCard: (id) => service.delete(`/admin/homepage-cards/${id}`),

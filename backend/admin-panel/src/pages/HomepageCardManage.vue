@@ -26,6 +26,12 @@
       </el-table-column>
       <el-table-column prop="description" label="描述" min-width="150" show-overflow-tooltip />
       <el-table-column prop="url" label="链接" min-width="200" show-overflow-tooltip />
+      <el-table-column prop="nav_category_id" label="导航子项ID" width="140" align="center">
+        <template #default="{ row }">
+          <el-tag v-if="row.nav_category_id" type="info" size="small">{{ row.nav_category_id }}</el-tag>
+          <span v-else class="text-gray">-</span>
+        </template>
+      </el-table-column>
       <el-table-column prop="color" label="颜色" width="100" align="center">
         <template #default="{ row }">
           <div class="color-preview-cell">
@@ -87,9 +93,33 @@
         <el-form-item label="图片 URL">
           <el-input v-model="editingCard.image_url" placeholder="图片链接 (替代图标)" />
         </el-form-item>
-        <el-form-item label="跳转链接" required>
-          <el-input v-model="editingCard.url" placeholder="跳转路径" />
-          <div class="input-hint">格式: /pages/practice/practice-detail?id=科目ID</div>
+        <el-form-item label="跳转链接">
+          <el-input v-model="editingCard.url" placeholder="跳转路径（可手填或通过下方选择导航子项自动填充）" />
+          <div class="input-hint">格式: /pages/public/public-book-list?subject=politics&categoryId=1&title=xxx</div>
+        </el-form-item>
+        <el-form-item label="导航子项">
+          <el-select
+            v-model="editingCard.nav_category_id"
+            placeholder="选择导航子项（自动填充跳转链接）"
+            filterable
+            clearable
+            style="width: 100%"
+            @change="onNavCategoryChange"
+          >
+            <el-option-group
+              v-for="grp in navOptionGroups"
+              :key="grp.label"
+              :label="grp.label"
+            >
+              <el-option
+                v-for="opt in grp.options"
+                :key="opt.id"
+                :label="opt.name"
+                :value="opt.id"
+              />
+            </el-option-group>
+          </el-select>
+          <div class="input-hint">选择后会自动覆盖跳转链接，关联导航管理中的子项ID</div>
         </el-form-item>
         <el-form-item label="背景颜色">
           <el-color-picker v-model="editingCard.color" />
@@ -119,7 +149,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, computed } from 'vue'
 import { Plus, Picture } from '@element-plus/icons-vue'
 import { adminApi } from '../api'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -127,6 +157,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 const loading = ref(false)
 const cards = ref([])
 const dialogVisible = ref(false)
+const navOptions = ref([])
 
 const editingCard = ref({
   id: null,
@@ -141,8 +172,43 @@ const editingCard = ref({
   height: 100,
   sort_order: 0,
   is_active: 1,
-  is_tab: 0
+  is_tab: 0,
+  nav_category_id: ''
 })
+
+// 将导航选项按 source 分组显示
+const navOptionGroups = computed(() => {
+  const publicOpts = navOptions.value.filter(o => o.source === 'public')
+  const navOpts = navOptions.value.filter(o => o.source === 'nav')
+  const groups = []
+  if (publicOpts.length > 0) {
+    groups.push({ label: '公共题库分类', options: publicOpts })
+  }
+  if (navOpts.length > 0) {
+    groups.push({ label: '自建导航分类', options: navOpts })
+  }
+  return groups
+})
+
+// 选择导航子项时自动填充 url
+const onNavCategoryChange = (val) => {
+  if (!val) return
+  const opt = navOptions.value.find(o => o.id === val)
+  if (opt && opt.url) {
+    editingCard.value.url = opt.url
+  }
+}
+
+// 加载导航子项选项
+const loadNavOptions = async () => {
+  try {
+    const res = await adminApi.getHomepageCardNavOptions()
+    navOptions.value = res.data || []
+  } catch (error) {
+    console.error('加载导航子项选项失败:', error)
+    navOptions.value = []
+  }
+}
 
 const getCategoryName = (cat) => {
   const map = {
@@ -183,12 +249,13 @@ const openAddModal = () => {
     icon: '',
     text_icon: '',
     color: '#e3f2fd',
-    url: '/pages/public/public-book-detail?bookId=',
+    url: '/pages/public/public-book-list?subject=politics&categoryId=',
     image_url: '',
     height: 100,
     sort_order: cards.value.length,
     is_active: 1,
-    is_tab: 0
+    is_tab: 0,
+    nav_category_id: ''
   }
   dialogVisible.value = true
 }
@@ -199,16 +266,24 @@ const editCard = (row) => {
 }
 
 const saveCard = async () => {
-  if (!editingCard.value.title || !editingCard.value.url) {
-    ElMessage.warning('请填写必填项')
+  if (!editingCard.value.title) {
+    ElMessage.warning('请填写标题')
+    return
+  }
+  // 如果有导航子项ID，url可以为空（后端会动态解析）
+  if (!editingCard.value.url && !editingCard.value.nav_category_id) {
+    ElMessage.warning('请填写跳转链接或选择导航子项')
     return
   }
   try {
+    const payload = { ...editingCard.value }
+    // 清空导航子项时确保传 null
+    if (!payload.nav_category_id) payload.nav_category_id = null
     if (editingCard.value.id) {
-      await adminApi.updateHomepageCard(editingCard.value.id, editingCard.value)
+      await adminApi.updateHomepageCard(editingCard.value.id, payload)
       ElMessage.success('更新成功')
     } else {
-      await adminApi.createHomepageCard(editingCard.value)
+      await adminApi.createHomepageCard(payload)
       ElMessage.success('创建成功')
     }
     dialogVisible.value = false
@@ -248,6 +323,7 @@ const deleteCard = (row) => {
 
 onMounted(() => {
   loadCards()
+  loadNavOptions()
 })
 </script>
 
