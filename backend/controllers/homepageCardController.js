@@ -145,9 +145,7 @@ exports.getPublicCards = async (req, res) => {
 
 exports.getAdminCards = async (req, res) => {
   try {
-    const cards = await HomepageCard.findAllAdmin();
-    // 管理端也解析 url，便于预览
-    cards = await resolveCardsUrl(cards);
+    const cards = await resolveCardsUrl(await HomepageCard.findAllAdmin());
     res.json(successResponse(cards));
   } catch (err) {
     console.error('Get admin cards error:', err);
