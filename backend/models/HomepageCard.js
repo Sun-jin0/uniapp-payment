@@ -1,5 +1,30 @@
 const pool = require('../config/mysql');
 
+// 自动检测并添加缺失字段（仅执行一次）
+let columnsEnsured = false;
+async function ensureColumns() {
+  if (columnsEnsured) return;
+  columnsEnsured = true;
+  try {
+    const [cols] = await pool.query('DESC homepage_cards');
+    const existing = cols.map(c => c.Field);
+    const columns = {
+      nav_category_id: 'VARCHAR(50) DEFAULT NULL COMMENT "关联导航管理子项ID"',
+    };
+    for (const [name, type] of Object.entries(columns)) {
+      if (!existing.includes(name)) {
+        try {
+          await pool.query(`ALTER TABLE homepage_cards ADD COLUMN ${name} ${type}`);
+          console.log(`✓ homepage_cards 表添加 ${name} 字段成功`);
+        } catch (e) { /* 字段已存在，忽略 */ }
+      }
+    }
+  } catch (e) { /* 表可能不存在 */ }
+}
+
+// 模块加载时异步执行一次迁移
+ensureColumns();
+
 class HomepageCard {
   static async findAll() {
     const [rows] = await pool.query(
