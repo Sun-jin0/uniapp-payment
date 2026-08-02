@@ -78,19 +78,7 @@ const wechatLogin = async (req, res) => {
       return res.status(500).json(errorResponse(`微信登录失败: ${errmsg}`));
     }
 
-    // 2. 确保 openid 和 session_key 字段存在 (自动迁移)
-    try {
-      await pool.query('ALTER TABLE users ADD COLUMN openid VARCHAR(255) UNIQUE AFTER phone');
-    } catch (e) {
-      // Ignore if column exists
-    }
-    try {
-      await pool.query('ALTER TABLE users ADD COLUMN session_key VARCHAR(128) DEFAULT NULL COMMENT "微信session_key(虚拟支付签名用)" AFTER openid');
-    } catch (e) {
-      // Ignore if column exists
-    }
-
-    // 3. 查找或创建用户
+    // 2. 查找或创建用户（openid 和 session_key 字段已通过数据库迁移添加）
     let user = await User.findOne({ openid });
     let isNewUser = false;
 
@@ -99,17 +87,45 @@ const wechatLogin = async (req, res) => {
       isNewUser = true;
       const username = userInfo?.nickName || `微信用户_${openid.slice(-6)}`;
       const avatar = userInfo?.avatarUrl || null;
-      
-      user = await User.create({
-        username,
-        openid,
-        avatar,
-        role: 'user',
-        status: 1,
-        loginType: 'wechat' // 标记为微信登录
-      });
-      
-      // 邀请功能已删除
+
+      try {
+        user = await User.create({
+          username,
+          openid,
+          avatar,
+          loginType: 'wechat'
+        });
+        console.log('✅ 新用户创建成功:', { id: user.id, username: user.username });
+      } catch (createErr) {
+        console.error('❌ 新用户创建失败:', createErr);
+        // 如果是用户名冲突，使用 openid 后缀重试
+        if (createErr.code === 'ER_DUP_ENTRY') {
+          user = await User.create({
+            username: `微信用户_${openid.slice(-8)}`,
+            openid,
+            avatar,
+            loginType: 'wechat'
+          });
+          console.log('✅ 重试创建用户成功:', { id: user.id });
+        } else {
+          throw createErr;
+        }
+      }
+    } else {
+      // 老用户：如果传入了新的头像和昵称，更新之
+      if (userInfo?.avatarUrl && userInfo.avatarUrl !== user.avatar) {
+        await User.updateById(user.id, { avatar: userInfo.avatarUrl });
+        user.avatar = userInfo.avatarUrl;
+      }
+      if (userInfo?.nickName && userInfo.nickName !== '微信用户' && userInfo.nickName !== user.username) {
+        // 只有非默认昵称才更新
+        try {
+          await User.updateById(user.id, { username: userInfo.nickName });
+          user.username = userInfo.nickName;
+        } catch (e) {
+          // 用户名冲突则跳过
+        }
+      }
     }
 
     // 4. 更新最后登录时间 + 保存 session_key（虚拟支付签名需要）
@@ -131,7 +147,8 @@ const wechatLogin = async (req, res) => {
       avatar: user.avatar,
       avatar_frame_id: user.avatar_frame_id,
       role: user.role,
-      openid: user.openid
+      openid: user.openid,
+      isNewUser: isNewUser
     }));
 
   } catch (error) {

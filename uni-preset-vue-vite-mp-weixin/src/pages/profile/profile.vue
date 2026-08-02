@@ -129,14 +129,6 @@
               <text class="item-label">我的收藏</text>
               <view class="item-arrow"></view>
             </view>
-            <view class="menu-divider"></view>
-            <view class="menu-item-row" @click="showRewardModal">
-              <view class="icon-box reward-bg">
-                <view class="inner-icon reward"></view>
-              </view>
-              <text class="item-label">赞赏支持</text>
-              <view class="item-arrow"></view>
-            </view>
           </view>
 
           <!-- 设置与隐私组 -->
@@ -155,17 +147,6 @@
               </view>
               <text class="item-label">清除缓存</text>
               <text class="cache-size">{{ cacheSizeText }}</text>
-            </view>
-          </view>
-
-          <!-- 赞赏弹窗 -->
-          <view class="modal" v-if="showReward" @tap="closeRewardModal">
-            <view class="modal-box reward-box" @tap.stop>
-              <text class="modal-title">赞赏支持</text>
-              <text class="modal-subtitle">感谢你的支持，我们会继续努力！</text>
-              <image class="reward-qrcode" src="https://oss.yizhansa.cn/uploads/1776400965165-u9b90x.jpg" mode="aspectFit" show-menu-by-longpress></image>
-              <text class="reward-tip">长按识别二维码赞赏</text>
-              <button class="close-btn" @tap="closeRewardModal">关闭</button>
             </view>
           </view>
 
@@ -205,8 +186,6 @@ const avatarFrameId = ref(null);
 const questionRank = ref(0);
 // 登录状态
 const isLoggedIn = ref(false);
-// 赞赏弹窗显示状态
-const showReward = ref(false);
 // 会员信息
 const membership = ref(null);
 
@@ -636,31 +615,29 @@ const goToQQGroups = () => {
 const logout = () => {
   uni.showModal({
     title: '确认退出',
-    content: '确定要退出登录吗？',
+    content: '确定要退出登录吗？退出后将清除所有本地缓存数据。',
     success: (res) => {
       if (res.confirm) {
-        // 清除本地存储的登录信息
-        uni.removeStorageSync('token');
-        uni.removeStorageSync('rawToken');
-        uni.removeStorageSync('userInfo');
-        
-        // 跳转到登录页面
+        // 保留主题偏好（设备级设置，与账号无关）
+        const themeMode = uni.getStorageSync('themeMode');
+
+        // 清除所有本地缓存，确保不残留上一个账号的权益和数据
+        // 包括：token, rawToken, userId, username, role, avatar, user_membership,
+        //       practiceProgressList, study_data, currentPracticeState, last_book_id 等
+        uni.clearStorageSync();
+
+        // 恢复主题偏好
+        if (themeMode) {
+          uni.setStorageSync('themeMode', themeMode);
+        }
+
+        // 跳转到登录页面（reLaunch 确保清空所有页面栈，避免旧页面残留状态）
         uni.reLaunch({
           url: '/pages/login/login'
         });
       }
     }
   });
-};
-
-// 显示赞赏弹窗
-const showRewardModal = () => {
-  showReward.value = true;
-};
-
-// 关闭赞赏弹窗
-const closeRewardModal = () => {
-  showReward.value = false;
 };
 
 const goToMembershipCenter = () => {
@@ -1033,8 +1010,6 @@ const goToMembershipCenter = () => {
 .print-bg { background: #fef3c7; }
 .print { background-color: #f59e0b; mask-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 8H5c-1.66 0-3 1.34-3 3v6h4v4h12v-4h4v-6c0-1.66-1.34-3-3-3zm-3 11H8v-5h8v5zm3-7c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm-1-9H6v4h12V3z"/></svg>'); }
 
-.reward-bg { background: #fee2e2; }
-.reward { background-color: #ef4444; mask-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>'); }
 
 .item-badge {
   padding: 4rpx 16rpx;
@@ -1258,104 +1233,6 @@ const goToMembershipCenter = () => {
   color: #9ca3af;
 }
 
-/* 赞赏弹窗样式 */
-.modal {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.6);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-}
-
-.modal-box {
-  background: white;
-  border-radius: 24rpx;
-  padding: 40rpx;
-  width: 80%;
-  max-width: 560rpx;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.reward-box {
-  padding: 50rpx 40rpx;
-}
-
-.modal-title {
-  font-size: 36rpx;
-  font-weight: bold;
-  color: #1f2937;
-  margin-bottom: 16rpx;
-}
-
-.modal-subtitle {
-  font-size: 28rpx;
-  color: #6b7280;
-  margin-bottom: 40rpx;
-  text-align: center;
-}
-
-.reward-qrcode {
-  width: 400rpx;
-  height: 400rpx;
-  border-radius: 16rpx;
-  margin-bottom: 30rpx;
-}
-
-.reward-tip {
-  font-size: 26rpx;
-  color: #9ca3af;
-  margin-bottom: 40rpx;
-}
-
-.close-btn {
-  width: 100%;
-  height: 80rpx;
-  background: #f3f4f6;
-  color: #4b5563;
-  font-size: 30rpx;
-  border-radius: 40rpx;
-  border: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.close-btn:active {
-  background: #e5e7eb;
-}
-
-/* 夜间模式 - 赞赏弹窗 */
-.dark-mode .modal-box {
-  background: #1f2937;
-}
-
-.dark-mode .modal-title {
-  color: #f9fafb;
-}
-
-.dark-mode .modal-subtitle {
-  color: #9ca3af;
-}
-
-.dark-mode .reward-tip {
-  color: #6b7280;
-}
-
-.dark-mode .close-btn {
-  background: #374151;
-  color: #d1d5db;
-}
-
-.dark-mode .close-btn:active {
-  background: #4b5563;
-}
 
 .membership-bg {
   background-color: #ff9800;

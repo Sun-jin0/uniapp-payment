@@ -1,149 +1,159 @@
 <template>
-  <view class="container" :class="{ 'dark-mode': isDarkMode }">
+  <view class="page" :class="{ dark: isDarkMode }">
     <!-- 隐私协议弹窗 -->
-    <view class="privacy-modal" v-if="showPrivacyModal">
-      <view class="privacy-content">
-        <view class="privacy-title">隐私保护指引</view>
-        <view class="privacy-body">
-          <text class="privacy-text">
-            在使用本小程序前，请您仔细阅读并同意{{ privacyContractName }}。
-          </text>
-          <view class="privacy-items">
-            <view class="privacy-item">
+    <view class="modal-mask" v-if="showPrivacyModal" @click="handleDisagree">
+      <view class="modal-card" @click.stop>
+        <view class="modal-title">隐私保护指引</view>
+        <view class="modal-body">
+          <text class="modal-text">在使用本小程序前，请仔细阅读并同意{{ privacyContractName }}。</text>
+          <view class="modal-items">
+            <view class="modal-item">
               <text class="item-dot">•</text>
-              <text class="item-text">我们可能会收集您的微信昵称、头像，用于用户身份识别</text>
+              <text class="item-text">我们可能收集您的微信昵称、头像，用于身份识别</text>
             </view>
-            <view class="privacy-item">
+            <view class="modal-item">
               <text class="item-dot">•</text>
-              <text class="item-text">我们可能会收集您的学习记录，用于提供学习进度跟踪服务</text>
+              <text class="item-text">我们可能收集您的学习记录，用于进度跟踪服务</text>
             </view>
           </view>
-          <text class="privacy-link" @click="openPrivacyContract">查看完整隐私协议</text>
+          <text class="modal-link" @click="openPrivacyContract">查看完整隐私协议</text>
         </view>
-        <view class="privacy-actions">
-          <button class="privacy-btn disagree" @click="handleDisagree">不同意</button>
-          <button 
-            class="privacy-btn agree" 
-            open-type="agreePrivacyAuthorization" 
+        <view class="modal-actions">
+          <view class="modal-btn ghost" @click="handleDisagree">不同意</view>
+          <button
+            class="modal-btn primary"
+            open-type="agreePrivacyAuthorization"
             @agreeprivacyauthorization="handleAgreePrivacy"
-            id="agree-btn"
           >同意</button>
         </view>
       </view>
     </view>
 
-    <!-- 登录页面主体 -->
-    <view class="login-page">
-      <!-- Logo 区域 -->
-      <view class="logo-section">
-        <view class="logo-icon">
-          <text class="logo-text">刷</text>
-        </view>
-        <text class="app-name">考研刷题</text>
-        <text class="app-desc">智能刷题 · 高效备考</text>
-      </view>
+    <!-- 完善资料弹窗（新用户登录后弹出） -->
+    <view class="modal-mask" v-if="showProfileModal" @click="skipProfile">
+      <view class="modal-card profile-card" @click.stop>
+        <view class="modal-title">完善个人信息</view>
+        <view class="modal-subtitle">设置头像和昵称，让大家认识你</view>
 
-      <!-- 登录方式切换 -->
-      <view class="login-tabs">
-        <view 
-          class="tab-item" 
-          :class="{ active: loginMode === 'wechat' }"
-          @click="loginMode = 'wechat'"
-        >
-          <text>微信登录</text>
-          <view class="tab-line" v-if="loginMode === 'wechat'"></view>
-        </view>
-        <view 
-          class="tab-item" 
-          :class="{ active: loginMode === 'account' }"
-          @click="loginMode = 'account'"
-        >
-          <text>账号登录</text>
-          <view class="tab-line" v-if="loginMode === 'account'"></view>
-        </view>
-      </view>
-
-      <!-- 微信一键登录 -->
-      <view class="login-main" v-if="loginMode === 'wechat'">
-        <button 
-          class="wechat-login-btn" 
-          :class="{ disabled: !agreeAllPrivacy || loggingIn }"
-          :disabled="!agreeAllPrivacy || loggingIn"
-          @click="handleWechatLogin"
-        >
-          <view class="wechat-icon-wrap">
-            <text class="wechat-icon-text">微</text>
+        <!-- 头像选择 -->
+        <button class="avatar-pick" open-type="chooseAvatar" @chooseavatar="onChooseAvatar">
+          <image v-if="wechatAvatar" class="avatar-img" :src="wechatAvatar" mode="aspectFill" />
+          <view v-else class="avatar-empty">
+            <text class="avatar-plus">+</text>
+            <text class="avatar-empty-text">选头像</text>
           </view>
-          <text class="btn-text">{{ loggingIn ? '登录中...' : '微信一键登录' }}</text>
         </button>
 
-        <!-- 隐私政策勾选 -->
-        <view class="privacy-checkbox-section">
-          <view class="checkbox-item" @click="toggleAllPrivacy">
-            <checkbox :checked="agreeAllPrivacy" color="#07c160" />
-            <text class="checkbox-text">
-              已阅读并同意
-              <text class="link-text" @click.stop="openAppPrivacy">《用户服务协议》</text>
-              和
-              <text class="link-text" @click.stop="openMiniProgramPrivacy">《隐私保护指引》</text>
-            </text>
-          </view>
+        <!-- 昵称输入 -->
+        <view class="nick-field">
+          <input
+            class="nick-input"
+            type="nickname"
+            v-model="wechatNickname"
+            placeholder="请输入昵称"
+            placeholder-class="nick-ph"
+            @blur="onNicknameBlur"
+          />
+        </view>
+
+        <view class="modal-btns">
+          <view class="modal-btn ghost" @click="skipProfile">跳过</view>
+          <view
+            class="modal-btn primary"
+            :class="{ disabled: savingProfile }"
+            @click="saveProfile"
+          >{{ savingProfile ? '保存中...' : '保存' }}</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 登录页面主体 -->
+    <view class="body">
+      <!-- 品牌 -->
+      <view class="brand">
+        <view class="brand-icon">
+          <text class="brand-text">刷</text>
+        </view>
+        <text class="brand-name">考研刷题</text>
+        <text class="brand-slogan">智能刷题 · 高效备考</text>
+      </view>
+
+      <!-- 微信登录 -->
+      <view class="form" v-if="loginMode === 'wechat'">
+        <button
+          class="btn-wechat"
+          :class="{ dimmed: !agreeAllPrivacy, logging: loggingIn }"
+          @click="handleWechatLogin"
+        >
+          <text class="btn-wechat-icon">微</text>
+          <text class="btn-wechat-text">{{ loggingIn ? '登录中...' : '微信一键登录' }}</text>
+        </button>
+
+        <view class="agree-row" @click="toggleAllPrivacy">
+          <checkbox :checked="agreeAllPrivacy" color="#07c160" />
+          <text class="agree-text">
+            已阅读并同意
+            <text class="agree-link" @click.stop="openAppPrivacy">《用户服务协议》</text>
+            和
+            <text class="agree-link" @click.stop="openMiniProgramPrivacy">《隐私保护指引》</text>
+          </text>
         </view>
       </view>
 
       <!-- 账号密码登录 -->
-      <view class="login-main" v-if="loginMode === 'account'">
-        <view class="input-card">
-          <view class="input-row">
+      <view class="form" v-if="loginMode === 'account'">
+        <view class="input-group">
+          <view class="input-line">
             <text class="input-label">账号</text>
-            <input 
-              class="input-field" 
-              v-model="accountUsername" 
+            <input
+              class="input-el"
+              v-model="accountUsername"
               placeholder="请输入用户名或学号"
-              placeholder-class="input-placeholder"
+              placeholder-class="input-ph"
             />
           </view>
           <view class="input-divider"></view>
-          <view class="input-row">
+          <view class="input-line">
             <text class="input-label">密码</text>
-            <input 
-              class="input-field" 
-              v-model="accountPassword" 
+            <input
+              class="input-el"
+              v-model="accountPassword"
               password
               placeholder="请输入密码"
-              placeholder-class="input-placeholder"
+              placeholder-class="input-ph"
             />
           </view>
         </view>
 
-        <button 
-          class="account-login-btn" 
-          :class="{ disabled: !canAccountLogin || loggingIn }"
-          :disabled="!canAccountLogin || loggingIn"
+        <button
+          class="btn-account"
+          :class="{ dimmed: !canAccountLogin, logging: loggingIn }"
           @click="handleAccountLogin"
-        >
-          <text class="btn-text">{{ loggingIn ? '登录中...' : '登录' }}</text>
-        </button>
+        >{{ loggingIn ? '登录中...' : '登录' }}</button>
 
-        <view class="account-actions">
-          <text class="action-text" @click="goToRegister">注册账号</text>
-          <text class="action-text" @click="goToForgot">忘记密码</text>
+        <view class="account-links">
+          <text class="link" @click="goToRegister">注册账号</text>
+          <text class="link" @click="goToForgot">忘记密码</text>
         </view>
       </view>
 
-      <!-- 底部说明 -->
-      <view class="login-footer">
-        <text class="footer-text">未注册用户将自动创建账号</text>
+      <!-- 切换登录方式 -->
+      <view class="switch-row">
+        <text class="switch-link" v-if="loginMode === 'wechat'" @click="loginMode = 'account'">账号密码登录</text>
+        <text class="switch-link" v-else @click="loginMode = 'wechat'">微信一键登录</text>
       </view>
+
+      <view class="footnote">未注册用户将自动创建账号</view>
     </view>
   </view>
 </template>
 
 <script setup>
 import { ref, onMounted, computed } from 'vue';
-import { getCurrentInstance } from 'vue';
-
-const instance = getCurrentInstance();
+import userApi from '@/api/user.js';
+import { BASE_URL } from '@/api/request.js';
+import { getHmacKey } from '@/utils/keyObfuscation.js';
+import CryptoJS from 'crypto-js';
 
 const isDarkMode = ref(false);
 const agreeAllPrivacy = ref(false);
@@ -151,72 +161,64 @@ const showPrivacyModal = ref(false);
 const privacyContractName = ref('《小程序隐私保护指引》');
 const loggingIn = ref(false);
 
-// 登录模式：wechat / account
+// 完善资料弹窗
+const showProfileModal = ref(false);
+const savingProfile = ref(false);
+
+// 微信头像和昵称
+const wechatAvatar = ref('');
+const wechatNickname = ref('');
+
+// 登录模式
 const loginMode = ref('wechat');
 
 // 账号登录数据
 const accountUsername = ref('');
 const accountPassword = ref('');
 
-// 账号登录按钮是否可用
 const canAccountLogin = computed(() => {
   return accountUsername.value.trim().length > 0 && accountPassword.value.length > 0;
 });
 
-// 切换隐私政策勾选
+/* ==================== 隐私协议 ==================== */
+
 const toggleAllPrivacy = () => {
   agreeAllPrivacy.value = !agreeAllPrivacy.value;
 };
 
-// 打开官方隐私协议页面
 const openPrivacyContract = () => {
   // #ifdef MP-WEIXIN
   wx.openPrivacyContract({
-    success: () => {
-      console.log('打开隐私协议成功');
-    },
-    fail: (err) => {
-      console.error('打开隐私协议失败', err);
-    }
+    success: () => console.log('打开隐私协议成功'),
+    fail: (err) => console.error('打开隐私协议失败', err)
   });
   // #endif
 };
 
-// 打开研大师刷研题小程序隐私保护指引
 const openMiniProgramPrivacy = () => {
-  uni.navigateTo({
-    url: '/pages/privacy/mini-program-privacy'
-  });
+  uni.navigateTo({ url: '/pages/privacy/mini-program-privacy' });
 };
 
-// 打开用户服务协议
 const openAppPrivacy = () => {
-  uni.navigateTo({
-    url: '/pages/privacy/app-privacy'
-  });
+  uni.navigateTo({ url: '/pages/privacy/app-privacy' });
 };
 
-// 检查隐私协议状态
 const checkPrivacySetting = () => {
   // #ifdef MP-WEIXIN
   if (wx.getPrivacySetting) {
     wx.getPrivacySetting({
       success: (res) => {
-        console.log('隐私协议状态:', res);
         if (res.needAuthorization) {
           showPrivacyModal.value = true;
         }
         privacyContractName.value = res.privacyContractName || '《小程序隐私保护指引》';
       },
-      fail: (err) => {
-        console.error('获取隐私协议状态失败:', err);
-      }
+      fail: (err) => console.error('获取隐私协议状态失败', err)
     });
   }
   // #endif
 };
 
-// 不同意隐私协议
 const handleDisagree = () => {
   uni.showModal({
     title: '提示',
@@ -226,111 +228,206 @@ const handleDisagree = () => {
   });
 };
 
-// 同意隐私协议
 const handleAgreePrivacy = () => {
-  console.log('用户同意隐私协议');
   showPrivacyModal.value = false;
   agreeAllPrivacy.value = true;
 };
 
-// 微信一键登录
+/* ==================== 微信一键登录 ==================== */
+
 const handleWechatLogin = async () => {
   // #ifndef MP-WEIXIN
-  uni.showToast({
-    title: '请在微信小程序中使用此功能',
-    icon: 'none'
-  });
+  uni.showToast({ title: '请在微信小程序中使用此功能', icon: 'none' });
   return;
   // #endif
 
   if (!agreeAllPrivacy.value) {
-    uni.showToast({
-      title: '请先同意隐私协议',
-      icon: 'none'
-    });
+    uni.showToast({ title: '请先同意隐私协议', icon: 'none' });
     return;
   }
-
-  if (loggingIn.value) return;
-  loggingIn.value = true;
-
-  uni.showLoading({
-    title: '登录中...',
-    mask: true
-  });
-
-  try {
-    // 1. 获取登录 code
-    const loginRes = await new Promise((resolve, reject) => {
-      uni.login({
-        provider: 'weixin',
-        success: (res) => resolve(res),
-        fail: (err) => reject(err)
-      });
-    });
-
-    if (!loginRes.code) {
-      throw new Error('获取微信登录凭证失败');
-    }
-
-    // 2. 获取用户信息 (可选)
-    let userInfo = null;
-    try {
-      const userProfileRes = await new Promise((resolve) => {
-        uni.getUserProfile({
-          desc: '用于完善会员资料',
-          success: (res) => resolve(res.userInfo),
-          fail: () => resolve(null)
-        });
-      });
-      userInfo = userProfileRes;
-    } catch (e) {
-      console.log('获取用户信息失败或用户拒绝', e);
-    }
-
-    // 3. 调用后端微信登录接口
-    const res = await instance.appContext.config.globalProperties.$api.userApi.wechatLogin({
-      code: loginRes.code,
-      userInfo: userInfo
-    });
-
-    uni.hideLoading();
-
-    if (res.code === 0) {
-      handleLoginSuccess(res.data);
-    } else {
-      uni.showToast({
-        title: res.message || '登录失败',
-        icon: 'none'
-      });
-    }
-
-  } catch (error) {
-    uni.hideLoading();
-    console.error('微信登录失败:', error);
-    uni.showToast({
-      title: '登录异常，请重试',
-      icon: 'none'
-    });
-  } finally {
-    loggingIn.value = false;
-  }
-};
-
-// 账号密码登录
-const handleAccountLogin = async () => {
-  if (!accountUsername.value.trim() || !accountPassword.value) {
-    uni.showToast({ title: '请输入账号和密码', icon: 'none' });
-    return;
-  }
-
   if (loggingIn.value) return;
   loggingIn.value = true;
 
   uni.showLoading({ title: '登录中...', mask: true });
 
   try {
-    const res = await instance.appContext.config.globalProperties.$api.userApi.login({
+    // 1. 获取微信登录凭证
+    const loginRes = await new Promise((resolve, reject) => {
+      uni.login({ provider: 'weixin', success: resolve, fail: reject });
+    });
+    if (!loginRes.code) throw new Error('获取微信登录凭证失败');
+
+    // 2. 调用后端登录（静默登录，不传 userInfo）
+    const res = await userApi.wechatLogin({ code: loginRes.code });
+    uni.hideLoading();
+
+    if (res.code !== 0) {
+      uni.showToast({ title: res.message || '登录失败', icon: 'none' });
+      return;
+    }
+
+    const userData = res.data;
+
+    // 3. 保存登录信息到本地
+    uni.setStorageSync('token', userData.token);
+    uni.setStorageSync('userId', userData.userId);
+    uni.setStorageSync('username', userData.username);
+    uni.setStorageSync('role', userData.role);
+    if (userData.rawToken) uni.setStorageSync('rawToken', userData.rawToken);
+    if (userData.avatar) uni.setStorageSync('avatar', userData.avatar);
+
+    // 4. 判断是否需要完善资料（仅新用户弹出，老用户直接进首页）
+    if (userData.isNewUser) {
+      showProfileModal.value = true;
+    } else {
+      loginSuccess();
+    }
+  } catch (error) {
+    uni.hideLoading();
+    console.error('微信登录失败:', error);
+    uni.showToast({ title: '登录异常，请重试', icon: 'none' });
+  } finally {
+    loggingIn.value = false;
+  }
+};
+
+/* ==================== 完善资料 ==================== */
+
+const onChooseAvatar = (e) => {
+  if (e.detail.avatarUrl) {
+    wechatAvatar.value = e.detail.avatarUrl;
+  }
+};
+
+const onNicknameBlur = (e) => {
+  if (e.detail.value) {
+    wechatNickname.value = e.detail.value;
+  }
+};
+
+// 获取上传URL（兼容H5代理和小程序直连）
+const getUploadUrl = () => {
+  // #ifdef H5
+  return '/api/user/upload-avatar';
+  // #endif
+  // #ifndef H5
+  return `${BASE_URL}/user/upload-avatar`;
+  // #endif
+};
+
+// 生成 HMAC 加密 token（与 request.js 一致）
+const generateEncryptedTokenForUpload = (rawToken) => {
+  if (!rawToken) return '';
+  const timestamp = Date.now();
+  const message = `${rawToken}#${timestamp}`;
+  const hmac = CryptoJS.HmacSHA256(message, getHmacKey());
+  const sigHex = hmac.toString(CryptoJS.enc.Hex);
+  const combined = `${sigHex}#${rawToken}#${timestamp}`;
+  if (typeof btoa === 'function') return btoa(combined);
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  let output = '';
+  for (let i = 0; i < combined.length; i += 3) {
+    const a = combined.charCodeAt(i);
+    const b = combined.charCodeAt(i + 1);
+    const c = combined.charCodeAt(i + 2);
+    output += chars[(a >> 2)] + chars[((a & 3) << 4) | (b >> 4)];
+    output += isNaN(b) ? '=' : chars[((b & 15) << 2) | (c >> 6)];
+    output += isNaN(c) ? '=' : chars[c & 63];
+  }
+  return output;
+};
+
+const saveProfile = async () => {
+  if (savingProfile.value) return;
+
+  if (!wechatAvatar.value && !wechatNickname.value) {
+    uni.showToast({ title: '请至少设置头像或昵称', icon: 'none' });
+    return;
+  }
+
+  savingProfile.value = true;
+  uni.showLoading({ title: '保存中...', mask: true });
+
+  try {
+    const token = uni.getStorageSync('token') || '';
+    const rawToken = uni.getStorageSync('rawToken') || '';
+    const encryptedToken = rawToken ? generateEncryptedTokenForUpload(rawToken) : '';
+
+    // 1. 上传头像（如果用户选择了）
+    if (wechatAvatar.value) {
+      await new Promise((resolve, reject) => {
+        uni.uploadFile({
+          url: getUploadUrl(),
+          filePath: wechatAvatar.value,
+          name: 'avatar',
+          header: {
+            'Authorization': token ? `Bearer ${token}` : '',
+            'x-encrypted-token': encryptedToken || ''
+          },
+          success: (uploadRes) => {
+            try {
+              const res = JSON.parse(uploadRes.data);
+              if (res.code === 0 && res.data.avatar) {
+                uni.setStorageSync('avatar', res.data.avatar);
+                resolve(res.data.avatar);
+              } else {
+                console.warn('头像上传返回非0:', res);
+                resolve(null); // 头像上传失败不阻塞流程
+              }
+            } catch (e) {
+              console.error('解析头像上传响应失败:', e);
+              resolve(null);
+            }
+          },
+          fail: (err) => {
+            console.error('头像上传失败:', err);
+            resolve(null); // 头像上传失败不阻塞流程
+          }
+        });
+      });
+    }
+
+    // 2. 更新昵称（如果用户输入了）
+    if (wechatNickname.value) {
+      try {
+        await userApi.updateUserInfo({ nickname: wechatNickname.value });
+        uni.setStorageSync('username', wechatNickname.value);
+      } catch (e) {
+        console.warn('昵称更新失败:', e);
+      }
+    }
+
+    uni.hideLoading();
+    showProfileModal.value = false;
+    loginSuccess();
+  } catch (error) {
+    uni.hideLoading();
+    console.error('保存资料失败:', error);
+    uni.showToast({ title: '保存失败，请重试', icon: 'none' });
+  } finally {
+    savingProfile.value = false;
+  }
+};
+
+const skipProfile = () => {
+  showProfileModal.value = false;
+  loginSuccess();
+};
+
+/* ==================== 账号密码登录 ==================== */
+
+const handleAccountLogin = async () => {
+  if (!accountUsername.value.trim() || !accountPassword.value) {
+    uni.showToast({ title: '请输入账号和密码', icon: 'none' });
+    return;
+  }
+  if (loggingIn.value) return;
+  loggingIn.value = true;
+
+  uni.showLoading({ title: '登录中...', mask: true });
+
+  try {
+    const res = await userApi.login({
       username: accountUsername.value.trim(),
       password: accountPassword.value
     });
@@ -340,73 +437,58 @@ const handleAccountLogin = async () => {
     if (res.code === 0) {
       handleLoginSuccess(res.data);
     } else {
-      uni.showToast({
-        title: res.message || '登录失败',
-        icon: 'none'
-      });
+      uni.showToast({ title: res.message || '登录失败', icon: 'none' });
     }
   } catch (error) {
     uni.hideLoading();
     console.error('账号登录失败:', error);
-    uni.showToast({
-      title: '登录异常，请重试',
-      icon: 'none'
-    });
+    uni.showToast({ title: '登录异常，请重试', icon: 'none' });
   } finally {
     loggingIn.value = false;
   }
 };
 
-// 跳转注册页
 const goToRegister = () => {
   uni.navigateTo({ url: '/pages/register/register' });
 };
 
-// 跳转忘记密码页
 const goToForgot = () => {
   uni.showToast({ title: '功能开发中', icon: 'none' });
 };
+
+/* ==================== 登录成功 ==================== */
 
 const handleLoginSuccess = (userData) => {
   uni.setStorageSync('token', userData.token);
   uni.setStorageSync('userId', userData.userId);
   uni.setStorageSync('username', userData.username);
   uni.setStorageSync('role', userData.role);
-  // 保存 rawToken（反爬加密用，仅登录时获取一次）
-  if (userData.rawToken) {
-    uni.setStorageSync('rawToken', userData.rawToken);
-  }
-  if (userData.avatar) {
-    uni.setStorageSync('avatar', userData.avatar);
-  }
-  
-  uni.showToast({
-    title: '登录成功',
-    icon: 'success'
-  });
-  
-  setTimeout(() => {
-    uni.switchTab({
-      url: '/pages/index/index'
-    });
-  }, 1500);
+  if (userData.rawToken) uni.setStorageSync('rawToken', userData.rawToken);
+  if (userData.avatar) uni.setStorageSync('avatar', userData.avatar);
+  loginSuccess();
 };
 
+const loginSuccess = () => {
+  uni.showToast({ title: '登录成功', icon: 'success' });
+  setTimeout(() => {
+    uni.switchTab({ url: '/pages/index/index' });
+  }, 1000);
+};
+
+/* ==================== 生命周期 ==================== */
+
 onMounted(() => {
-  // 检查是否有token
   const token = uni.getStorageSync('token');
   if (token) {
-    uni.switchTab({
-      url: '/pages/index/index'
-    });
+    uni.switchTab({ url: '/pages/index/index' });
     return;
   }
-  
+
   checkPrivacySetting();
-  
+
   const currentTheme = uni.getStorageSync('themeMode') || 'light';
   isDarkMode.value = currentTheme === 'dark';
-  
+
   uni.$on('themeChange', (darkMode) => {
     isDarkMode.value = darkMode;
   });
@@ -414,134 +496,193 @@ onMounted(() => {
 </script>
 
 <style>
-.container {
-  background-color: #f5f5f5;
+/* ==================== 基础布局 ==================== */
+.page {
+  background: #f7f7f7;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
 }
 
-/* 登录页主体 */
-.login-page {
+.page.dark {
+  background: #121212;
+}
+
+.body {
   flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 0 60rpx;
+  padding: 0 56rpx;
+  padding-top: 160rpx;
 }
 
-/* Logo区域 */
-.logo-section {
-  margin-top: 180rpx;
+/* ==================== 品牌 ==================== */
+.brand {
   display: flex;
   flex-direction: column;
   align-items: center;
-  margin-bottom: 100rpx;
+  margin-bottom: 80rpx;
 }
 
-.logo-icon {
-  width: 140rpx;
-  height: 140rpx;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  border-radius: 36rpx;
+.brand-icon {
+  width: 120rpx;
+  height: 120rpx;
+  background: #ff9800;
+  border-radius: 28rpx;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 28rpx;
-  box-shadow: 0 8rpx 32rpx rgba(102, 126, 234, 0.3);
+  margin-bottom: 24rpx;
 }
 
-.logo-text {
-  font-size: 52rpx;
+.brand-text {
+  font-size: 48rpx;
   font-weight: bold;
   color: #fff;
 }
 
-.app-name {
-  font-size: 44rpx;
+.brand-name {
+  font-size: 40rpx;
   font-weight: bold;
-  color: #333;
-  margin-bottom: 12rpx;
+  color: #222;
+  margin-bottom: 8rpx;
 }
 
-.app-desc {
-  font-size: 26rpx;
+.brand-slogan {
+  font-size: 24rpx;
   color: #999;
 }
 
-/* 登录方式切换 */
-.login-tabs {
+.dark .brand-name {
+  color: #eee;
+}
+
+.dark .brand-slogan {
+  color: #777;
+}
+
+/* ==================== 表单区域 ==================== */
+.form {
+  width: 100%;
+}
+
+/* 微信登录按钮 */
+.btn-wechat {
+  width: 100%;
+  height: 92rpx;
+  background: #07c160;
+  border-radius: 46rpx;
   display: flex;
+  flex-direction: row;
+  align-items: center;
   justify-content: center;
-  gap: 60rpx;
-  margin-bottom: 40rpx;
+  border: none;
+  margin-bottom: 32rpx;
+  line-height: 92rpx;
 }
 
-.tab-item {
-  font-size: 30rpx;
-  color: #999;
-  padding-bottom: 12rpx;
-  position: relative;
-  transition: color 0.2s;
+.btn-wechat::after {
+  border: none;
 }
 
-.tab-item.active {
-  color: #333;
-  font-weight: bold;
+.btn-wechat.dimmed {
+  opacity: 0.85;
 }
 
-.tab-line {
-  position: absolute;
-  bottom: 0;
-  left: 50%;
-  transform: translateX(-50%);
+.btn-wechat.logging {
+  opacity: 0.7;
+}
+
+.btn-wechat-icon {
   width: 40rpx;
-  height: 4rpx;
-  background: #ff9800;
-  border-radius: 2rpx;
+  height: 40rpx;
+  line-height: 40rpx;
+  text-align: center;
+  background: rgba(255, 255, 255, 0.25);
+  border-radius: 50%;
+  font-size: 24rpx;
+  color: #fff;
+  font-weight: bold;
+  margin-right: 12rpx;
 }
 
-/* 登录主区域 */
-.login-main {
-  width: 100%;
+.btn-wechat-text {
+  font-size: 32rpx;
+  color: #fff;
+  font-weight: 500;
+}
+
+/* 隐私协议勾选 */
+.agree-row {
   display: flex;
-  flex-direction: column;
-  align-items: center;
+  flex-direction: row;
+  align-items: flex-start;
+  padding: 0 8rpx;
 }
 
-/* 输入卡片 */
-.input-card {
-  width: 100%;
+.agree-row checkbox {
+  transform: scale(0.8);
+  margin-top: -4rpx;
+}
+
+.agree-text {
+  font-size: 24rpx;
+  color: #999;
+  line-height: 1.6;
+  flex: 1;
+}
+
+.agree-link {
+  color: #576b95;
+}
+
+.dark .agree-text {
+  color: #777;
+}
+
+/* ==================== 账号登录 ==================== */
+.input-group {
   background: #fff;
-  border-radius: 16rpx;
-  padding: 0 28rpx;
-  box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.04);
+  border-radius: 20rpx;
+  padding: 8rpx 28rpx;
   margin-bottom: 40rpx;
 }
 
-.input-row {
+.dark .input-group {
+  background: #1e1e1e;
+}
+
+.input-line {
   display: flex;
+  flex-direction: row;
   align-items: center;
-  padding: 28rpx 0;
+  height: 96rpx;
 }
 
 .input-label {
   font-size: 28rpx;
   color: #333;
-  width: 80rpx;
+  width: 72rpx;
   flex-shrink: 0;
 }
 
-.input-field {
-  flex: 1;
-  font-size: 28rpx;
-  color: #333;
-  margin-left: 16rpx;
+.dark .input-label {
+  color: #ccc;
 }
 
-.input-placeholder {
-  color: #ccc;
-  font-size: 28rpx;
+.input-el {
+  flex: 1;
+  font-size: 30rpx;
+  color: #222;
+}
+
+.dark .input-el {
+  color: #eee;
+}
+
+.input-ph {
+  color: #bbb;
 }
 
 .input-divider {
@@ -549,302 +690,284 @@ onMounted(() => {
   background: #f0f0f0;
 }
 
-/* 账号登录按钮 */
-.account-login-btn {
+.dark .input-divider {
+  background: #333;
+}
+
+.btn-account {
   width: 100%;
-  height: 96rpx;
+  height: 92rpx;
   background: #ff9800;
-  color: #ffffff;
-  border-radius: 48rpx;
-  font-size: 32rpx;
-  font-weight: 500;
-  border: none;
+  border-radius: 46rpx;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 8rpx 24rpx rgba(255, 152, 0, 0.3);
-  transition: all 0.2s;
+  border: none;
+  font-size: 32rpx;
+  color: #fff;
+  font-weight: 500;
+  line-height: 92rpx;
+  margin-bottom: 32rpx;
 }
 
-.account-login-btn::after {
+.btn-account::after {
   border: none;
 }
 
-.account-login-btn.disabled {
-  background: #ccc;
-  box-shadow: none;
+.btn-account.dimmed {
+  opacity: 0.85;
 }
 
-.account-actions {
+.btn-account.logging {
+  opacity: 0.7;
+}
+
+.account-links {
   display: flex;
   justify-content: space-between;
-  width: 100%;
-  margin-top: 32rpx;
-  padding: 0 20rpx;
+  padding: 0 8rpx;
 }
 
-.action-text {
+.link {
   font-size: 26rpx;
-  color: #999;
+  color: #576b95;
 }
 
-/* 微信登录按钮 */
-.wechat-login-btn {
-  width: 100%;
-  height: 96rpx;
-  background-color: #07c160;
-  color: #ffffff;
-  border-radius: 48rpx;
-  font-size: 32rpx;
-  font-weight: 500;
-  border: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 8rpx 24rpx rgba(7, 193, 96, 0.3);
-  transition: all 0.2s;
+/* ==================== 切换 / 底部 ==================== */
+.switch-row {
+  margin-top: 48rpx;
 }
 
-.wechat-login-btn::after {
-  border: none;
+.switch-link {
+  font-size: 28rpx;
+  color: #576b95;
 }
 
-.wechat-login-btn.disabled {
-  background-color: #ccc;
-  box-shadow: none;
-}
-
-.wechat-icon-wrap {
-  width: 44rpx;
-  height: 44rpx;
-  background: #fff;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-right: 16rpx;
-}
-
-.wechat-icon-text {
-  font-size: 24rpx;
-  color: #07c160;
-  font-weight: bold;
-}
-
-.btn-text {
-  color: #fff;
-}
-
-/* 隐私政策勾选 */
-.privacy-checkbox-section {
-  margin-top: 40rpx;
-  display: flex;
-  justify-content: center;
-}
-
-.checkbox-item {
-  display: flex;
-  align-items: center;
-}
-
-.checkbox-text {
-  font-size: 24rpx;
-  color: #999;
-  margin-left: 10rpx;
-  line-height: 1.4;
-}
-
-.link-text {
-  color: #07c160;
-}
-
-/* 底部说明 */
-.login-footer {
-  margin-top: auto;
-  padding-bottom: 80rpx;
-}
-
-.footer-text {
+.footnote {
+  position: absolute;
+  bottom: 60rpx;
   font-size: 24rpx;
   color: #bbb;
 }
 
-/* 隐私协议弹窗样式 */
-.privacy-modal {
+.dark .footnote {
+  color: #555;
+}
+
+/* ==================== 弹窗通用 ==================== */
+.modal-mask {
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.6);
+  background: rgba(0, 0, 0, 0.5);
+  z-index: 9999;
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 9999;
 }
 
-.privacy-content {
+.modal-card {
+  width: 600rpx;
   background: #fff;
-  border-radius: 16rpx;
-  width: 80%;
-  max-width: 600rpx;
-  padding: 40rpx;
+  border-radius: 24rpx;
+  padding: 40rpx 36rpx;
 }
 
-.privacy-title {
-  font-size: 36rpx;
-  font-weight: 700;
+.dark .modal-card {
+  background: #1e1e1e;
+}
+
+.modal-title {
+  font-size: 34rpx;
+  font-weight: bold;
+  color: #222;
   text-align: center;
-  margin-bottom: 30rpx;
-  color: #333;
-}
-
-.privacy-body {
-  max-height: 600rpx;
-  overflow-y: auto;
-  margin-bottom: 30rpx;
-}
-
-.privacy-text {
-  font-size: 28rpx;
-  color: #666;
-  line-height: 1.6;
-  display: block;
-  margin-bottom: 20rpx;
-}
-
-.privacy-items {
-  margin-bottom: 20rpx;
-}
-
-.privacy-item {
-  display: flex;
   margin-bottom: 16rpx;
 }
 
+.dark .modal-title {
+  color: #eee;
+}
+
+.modal-subtitle {
+  font-size: 26rpx;
+  color: #999;
+  text-align: center;
+  margin-bottom: 36rpx;
+}
+
+/* 隐私协议弹窗内容 */
+.modal-body {
+  margin-bottom: 32rpx;
+}
+
+.modal-text {
+  font-size: 26rpx;
+  color: #666;
+  line-height: 1.7;
+}
+
+.modal-items {
+  margin: 20rpx 0;
+}
+
+.modal-item {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  margin-bottom: 12rpx;
+}
+
 .item-dot {
-  font-size: 28rpx;
-  color: #333;
-  margin-right: 10rpx;
-  flex-shrink: 0;
+  color: #ff9800;
+  margin-right: 12rpx;
+  font-size: 26rpx;
 }
 
 .item-text {
-  font-size: 28rpx;
+  font-size: 26rpx;
   color: #666;
-  line-height: 1.5;
+  flex: 1;
+  line-height: 1.6;
 }
 
-.privacy-link {
-  font-size: 28rpx;
-  color: #4a90e2;
-  text-decoration: underline;
+.modal-link {
+  font-size: 26rpx;
+  color: #576b95;
   display: block;
-  text-align: center;
+  margin-top: 12rpx;
 }
 
-.privacy-actions {
+/* 弹窗按钮 */
+.modal-actions,
+.modal-btns {
   display: flex;
+  flex-direction: row;
   gap: 20rpx;
 }
 
-.privacy-btn {
+.modal-btn {
   flex: 1;
-  height: 80rpx;
-  border-radius: 40rpx;
+  height: 84rpx;
+  line-height: 84rpx;
+  text-align: center;
+  border-radius: 42rpx;
   font-size: 30rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  margin: 0;
+  padding: 0;
   border: none;
 }
 
-.privacy-btn.disagree {
+.modal-btn::after {
+  border: none;
+}
+
+.modal-btn.ghost {
   background: #f5f5f5;
   color: #666;
 }
 
-.privacy-btn.agree {
-  background: #07c160;
-  color: #fff;
-}
-
-/* 夜间模式 */
-.dark-mode .container {
-  background-color: #1a1a1a;
-}
-
-.dark-mode .app-name {
-  color: #e0e0e0;
-}
-
-.dark-mode .app-desc {
-  color: #666;
-}
-
-.dark-mode .checkbox-text {
-  color: #999;
-}
-
-.dark-mode .link-text {
-  color: #4caf50;
-}
-
-.dark-mode .footer-text {
-  color: #666;
-}
-
-.dark-mode .privacy-content {
-  background: #2c2c2c;
-}
-
-.dark-mode .privacy-title {
-  color: #fff;
-}
-
-.dark-mode .privacy-text,
-.dark-mode .item-text {
+.dark .modal-btn.ghost {
+  background: #333;
   color: #ccc;
 }
 
-.dark-mode .item-dot {
+.modal-btn.primary {
+  background: #ff9800;
   color: #fff;
 }
 
-.dark-mode .privacy-btn.disagree {
-  background: #444;
+.modal-btn.primary.disabled {
+  opacity: 0.6;
+}
+
+/* ==================== 完善资料弹窗 ==================== */
+.profile-card {
+  padding-top: 36rpx;
+}
+
+/* 头像选择 */
+.avatar-pick {
+  width: 140rpx;
+  height: 140rpx;
+  border-radius: 50%;
+  padding: 0;
+  margin: 0 auto 28rpx;
+  border: none;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  overflow: hidden;
+}
+
+.avatar-pick::after {
+  border: none;
+}
+
+.avatar-img {
+  width: 140rpx;
+  height: 140rpx;
+  border-radius: 50%;
+}
+
+.avatar-empty {
+  width: 140rpx;
+  height: 140rpx;
+  border-radius: 50%;
+  background: #f0f0f0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.dark .avatar-empty {
+  background: #333;
+}
+
+.avatar-plus {
+  font-size: 48rpx;
   color: #ccc;
+  line-height: 1;
 }
 
-.dark-mode .tab-item {
-  color: #666;
+.avatar-empty-text {
+  font-size: 20rpx;
+  color: #aaa;
+  margin-top: 4rpx;
 }
 
-.dark-mode .tab-item.active {
-  color: #e0e0e0;
+/* 昵称输入 */
+.nick-field {
+  background: #f5f5f5;
+  border-radius: 16rpx;
+  padding: 0 24rpx;
+  margin-bottom: 36rpx;
+  height: 88rpx;
+  display: flex;
+  align-items: center;
 }
 
-.dark-mode .input-card {
-  background: #2c2c2c;
+.dark .nick-field {
+  background: #2a2a2a;
 }
 
-.dark-mode .input-label {
-  color: #e0e0e0;
+.nick-input {
+  flex: 1;
+  height: 88rpx;
+  font-size: 30rpx;
+  color: #222;
 }
 
-.dark-mode .input-field {
-  color: #e0e0e0;
+.dark .nick-input {
+  color: #eee;
 }
 
-.dark-mode .input-placeholder {
-  color: #555;
-}
-
-.dark-mode .input-divider {
-  background: #444;
-}
-
-.dark-mode .action-text {
-  color: #666;
+.nick-ph {
+  color: #bbb;
 }
 </style>

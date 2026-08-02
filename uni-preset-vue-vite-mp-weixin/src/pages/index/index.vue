@@ -18,10 +18,10 @@
     <swiper v-if="bannerList.length > 0" class="banner" :indicator-dots="true" :indicator-color="'rgba(255, 255, 255, 0.5)'" :indicator-active-color="'#ffffff'" autoplay="true" circular="true">
       <swiper-item v-for="banner in bannerList" :key="banner.id">
         <view class="banner-item">
-          <image 
-            class="banner-img" 
-            :src="banner.imageUrl" 
-            mode="aspectFill" 
+          <image
+            class="banner-img"
+            :src="banner.imageUrl || ''"
+            mode="aspectFill"
             @click="handleBannerClick(banner)"
             @error="onBannerImageError"
           ></image>
@@ -481,14 +481,14 @@ const selectedSelectionList = computed(() => {
 
 const selectionSwiperHeight = computed(() => {
   const list = activeCategory.value === 'public' ? publicSelectionList.value : professionalSelectionList.value;
-  
-  if (list.length === 0) return '160rpx';
-  
+
+  if (list.length === 0) return '180rpx';
+
   const rows = Math.ceil(list.length / 2);
-  // 获取当前列表中卡片的最大高度
   const maxCardHeight = Math.max(...list.map(item => item.height || 100));
-  // 每行 maxCardHeight + 间距 12rpx，外加适当的底部间距（20rpx）
-  return (rows * maxCardHeight + (rows - 1) * 12 + 20) + 'rpx';
+  // 总高度 = grid上下padding(16rpx) + 卡片高度×行数 + 行间距×(行数-1) + 底部安全间距(28rpx)
+  // 此前缺少 grid padding(16rpx) 导致内容超出 swiper 高度，最后一行被裁切
+  return (16 + rows * maxCardHeight + (rows - 1) * 12 + 28) + 'rpx';
 });
 
 // 切换分类
@@ -2302,7 +2302,8 @@ page {
   margin: 0 12rpx 8rpx;
   background: #ffffff; /* 容器改为白色 */
   border-radius: 28rpx;
-  touch-action: pan-x; /* 明确允许水平滑动，优化触控板体验 */
+  /* 不设置 touch-action: pan-x —— 该属性会阻止页面在该区域的垂直滚动，
+     导致专业课区域无法上下滑动。swiper 组件自身已处理水平手势，无需此限制。 */
 }
 
 /* 精选单独区域 */
@@ -2389,6 +2390,7 @@ page {
   height: 90rpx;
   border: 1rpx solid #f0f0f0;
   justify-content: center;
+  box-sizing: border-box; /* 确保 height 包含 padding 和 border，与 swiper 高度计算一致 */
 }
 
 .selection-card:active {

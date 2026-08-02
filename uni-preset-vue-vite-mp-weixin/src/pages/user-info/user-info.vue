@@ -139,7 +139,13 @@ const instance = getCurrentInstance();
 
 // 确保头像URL是完整的
 const getFullAvatarUrl = (avatar) => {
-  if (!avatar || avatar === '/avatar/default.jpg') return 'https://mmbiz.qpic.cn/mmbiz/icTdbqWbN5r3faRoT4bYl2g0eFMD4ekD';
+  if (!avatar || avatar === '/avatar/default.jpg') {
+    // 使用后端默认头像，而非截断的第三方URL（避免400错误）
+    if (BASE_URL.startsWith('/')) {
+      return '/api/avatar/default.jpg';
+    }
+    return BASE_URL + '/avatar/default.jpg';
+  }
   // 如果已经是完整URL，直接返回
   if (avatar.startsWith('http://') || avatar.startsWith('https://')) {
     return avatar;
