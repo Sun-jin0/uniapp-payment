@@ -1,5 +1,7 @@
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
+const { EDITION, IS_PERSONAL } = require('./config/edition');
+const { getFeatures } = require('./config/features');
 const express = require('express');
 const cors = require('cors');
 const morgan = require('morgan');
@@ -36,10 +38,31 @@ app.use((req, res, next) => {
   next();
 });
 
+// 公开配置接口：前端据此判断发行版，隐藏/显示会员、兑换等入口
+// 个人版返回 showMembership=false，前端隐藏会员中心、兑换、VIP 徽章等
+app.get('/api/config/public', async (req, res) => {
+  const features = await getFeatures();
+  res.json({
+    code: 0,
+    data: {
+      edition: EDITION,
+      isPersonal: IS_PERSONAL,
+      showMembership: features.enabled.membership,
+      showRedeem: features.enabled.membership,
+      features: features.enabled,
+      featuresPinned: features.pinned,
+      featureOrder: features.order
+    }
+  });
+});
+
 app.use('/api/user', require('./routes/userRoutes'));
 app.use('/api', require('./routes/publicRoutes'));
 app.use('/api', require('./routes/examRoutes'));
-app.use('/api/redeem-codes', require('./routes/redeemCodeRoutes'));
+// 兑换码路由：个人版不提供兑换功能
+if (!IS_PERSONAL) {
+  app.use('/api/redeem-codes', require('./routes/redeemCodeRoutes'));
+}
 app.use('/api', require('./routes/studyRoutes'));
 app.use('/api/checkin', require('./routes/checkinRoutes'));
 app.use('/api/checkin-category', require('./routes/checkinCategoryRoutes'));
@@ -68,20 +91,24 @@ const cardRoutes = require('./routes/cardRoutes');
 app.use('/api/cards', cardRoutes);
 console.log('卡牌路由已注册: /api/cards');
 
-// 会员订阅路由
-const membershipRoutes = require('./routes/membershipRoutes');
-app.use('/api/membership', membershipRoutes);
-console.log('会员路由已注册: /api/membership');
+// 会员订阅路由：个人版无会员模式，不挂载相关路由
+if (!IS_PERSONAL) {
+  const membershipRoutes = require('./routes/membershipRoutes');
+  app.use('/api/membership', membershipRoutes);
+  console.log('会员路由已注册: /api/membership');
 
-// 管理员会员管理路由
-const adminMembershipRoutes = require('./routes/adminMembershipRoutes');
-app.use('/api/admin/membership', adminMembershipRoutes);
-console.log('管理员会员路由已注册: /api/admin/membership');
+  // 管理员会员管理路由
+  const adminMembershipRoutes = require('./routes/adminMembershipRoutes');
+  app.use('/api/admin/membership', adminMembershipRoutes);
+  console.log('管理员会员路由已注册: /api/admin/membership');
 
-// 微信消息推送路由（虚拟支付发货回调等）
-const wxMessageRoutes = require('./routes/wxMessageRoutes');
-app.use('/api/wx/message', wxMessageRoutes);
-console.log('微信消息推送路由已注册: /api/wx/message');
+  // 微信消息推送路由（虚拟支付发货回调等）
+  const wxMessageRoutes = require('./routes/wxMessageRoutes');
+  app.use('/api/wx/message', wxMessageRoutes);
+  console.log('微信消息推送路由已注册: /api/wx/message');
+} else {
+  console.log('个人版：会员/兑换/虚拟支付相关路由已禁用');
+}
 
 // 邀请功能已删除
 
@@ -147,13 +174,15 @@ app.get('/api/proxy-image', async (req, res) => {
 app.use(notFound);
 app.use(errorHandler);
 
-// 初始化会员数据表和默认价格数据
-const Membership = require('./models/Membership');
-Membership.initTables().then(() => {
-  console.log('会员系统初始化完成');
-}).catch(err => {
-  console.error('会员系统初始化失败:', err.message);
-});
+// 初始化会员数据表和默认价格数据（个人版不初始化会员表）
+if (!IS_PERSONAL) {
+  const Membership = require('./models/Membership');
+  Membership.initTables().then(() => {
+    console.log('会员系统初始化完成');
+  }).catch(err => {
+    console.error('会员系统初始化失败:', err.message);
+  });
+}
 
 const PORT = process.env.PORT || 3000;
 

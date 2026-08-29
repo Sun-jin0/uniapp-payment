@@ -36,6 +36,10 @@ const appConfigController = require('../controllers/appConfigController');
 router.get('/configs', auth, adminAuth, appConfigController.getAdminConfigs);
 router.post('/configs', auth, adminAuth, appConfigController.updateConfig);
 
+// 功能开关配置（个人中心各入口显隐）
+router.get('/features', auth, adminAuth, appConfigController.getFeatureConfigs);
+router.post('/features', auth, adminAuth, appConfigController.updateFeatureConfigs);
+
 // 系统高级配置（仅超级管理员）
 router.get('/system-configs', auth, superAdminAuth, appConfigController.getSystemConfigs);
 router.post('/system-configs', auth, superAdminAuth, appConfigController.updateConfig);

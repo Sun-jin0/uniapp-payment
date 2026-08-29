@@ -19,7 +19,7 @@
         <view class="user-profile-header">
           <view class="user-card-glass">
             <view class="avatar-section">
-              <view class="avatar-frame-container" @click="goToAvatarFrameSelect">
+              <view class="avatar-frame-container" v-if="featureEnabled('avatarFrame')" @click="goToAvatarFrameSelect">
                 <image v-if="avatarFrameUrl" class="avatar-frame" :src="avatarFrameUrl" mode="aspectFit"></image>
                 <image class="main-avatar" :src="userAvatar || 'https://picsum.photos/id/1005/100/100'" mode="aspectFill"></image>
               </view>
@@ -28,27 +28,27 @@
               <view class="name-row">
                 <text class="user-name" style="max-width: 280rpx; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ userName }}</text>
                 <view class="vip-badge" v-if="userLevel >= 5">PRO</view>
-                <view class="member-badge" v-if="membership && membership.status === 'active'" @click.stop="goToMembershipCenter">
+                <view class="member-badge" v-if="featureEnabled('membership') && membership && membership.status === 'active'" @click.stop="goToMembershipCenter">
                   <text class="member-icon">VIP</text>
                 </view>
-                <view class="member-badge expired" v-else-if="membership && membership.status !== 'active'" @click.stop="goToMembershipCenter">
+                <view class="member-badge expired" v-else-if="featureEnabled('membership') && membership && membership.status !== 'active'" @click.stop="goToMembershipCenter">
                   <text class="member-icon">VIP</text>
                 </view>
               </view>
               <view class="id-row">
                 <text class="user-id">ID: {{ userId || '---' }}</text>
-                <button class="copy-btn" @click="copyUserId">复制</button>
+                <button class="copy-btn" v-if="featureEnabled('copyUserId')" @click="copyUserId">复制</button>
               </view>
               <view class="rank-row" v-if="questionRank > 0">
                 <view class="level-tag">Lv.{{ userLevel }}</view>
                 <text class="rank-label">刷题排名: </text>
                 <text class="rank-value">{{ questionRank }}名</text>
               </view>
-              <view class="member-info-row" v-if="membership" @click="goToMembershipCenter">
+              <view class="member-info-row" v-if="featureEnabled('membership') && membership" @click="goToMembershipCenter">
                 <text class="member-info">{{ membership.status === 'active' ? '剩余 ' + remainDays + ' 天 · 到期 ' + formatDate(membership.expire_at) : '到期 ' + formatDate(membership.expire_at) }}</text>
               </view>
             </view>
-            <view class="edit-btn" @click="editProfile">
+            <view class="edit-btn" v-if="featureEnabled('editProfile')" @click="editProfile">
               <view class="edit-icon"></view>
             </view>
           </view>
@@ -76,82 +76,33 @@
         
         <!-- 功能菜单区域 -->
         <view class="menu-container">
-          <!-- 快捷功能入口 -->
-          <view class="quick-menu-row">
-            <view class="quick-menu-item" @click="goToPrintMiniProgram">
-              <view class="quick-icon-box print-bg">
-                <view class="quick-inner-icon print"></view>
+          <!-- 快捷功能入口（置顶功能，超过4个自动换行） -->
+          <view class="quick-menu-row" v-if="pinnedMenuItems.length > 0">
+            <view class="quick-menu-item" v-for="item in pinnedMenuItems" :key="item.key" @tap="item.handler">
+              <view class="quick-icon-box" :class="item.quickBg">
+                <view class="quick-inner-icon" :class="item.quickIcon"></view>
               </view>
-              <text class="quick-label">打印资料</text>
-            </view>
-            <view class="quick-menu-item" @click="goToQQGroups">
-              <view class="quick-icon-box qq-bg">
-                <view class="quick-inner-icon qq"></view>
-              </view>
-              <text class="quick-label">Q群讨论</text>
-            </view>
-            <view class="quick-menu-item" @click="goToCheckin">
-              <view class="quick-icon-box checkin-bg">
-                <view class="quick-inner-icon checkin"></view>
-              </view>
-              <text class="quick-label">每日打卡</text>
-            </view>
-            <view class="quick-menu-item" @tap="goToDrawCard">
-              <view class="quick-icon-box relax-bg">
-                <view class="quick-inner-icon relax"></view>
-              </view>
-              <text class="quick-label">放松一下</text>
+              <text class="quick-label">{{ item.label }}</text>
             </view>
           </view>
           
-          <!-- 核心功能组 -->
-          <view class="menu-group-card">
-            <view class="menu-item-row" @click="goToMembershipCenter">
-              <view class="icon-box membership-bg">
-                <view class="inner-icon membership"></view>
+          <!-- 未置顶的功能列表（按排序排列） -->
+          <view class="menu-group-card" v-if="listMenuItems.length > 0">
+            <template v-for="(item, index) in listMenuItems" :key="item.key">
+              <view class="menu-item-row" @click="item.handler">
+                <view class="icon-box" :class="item.listBg">
+                  <view class="inner-icon" :class="item.listIcon"></view>
+                </view>
+                <text class="item-label">{{ item.label }}</text>
+                <text v-if="item.key === 'clearCache'" class="cache-size">{{ cacheSizeText }}</text>
+                <view class="item-arrow"></view>
               </view>
-              <text class="item-label">会员中心</text>
-              <view class="item-arrow"></view>
-            </view>
-            <view class="menu-divider"></view>
-            <view class="menu-item-row" @click="goToRanking">
-              <view class="icon-box ranking-bg">
-                <view class="inner-icon ranking"></view>
-              </view>
-              <text class="item-label">排行榜</text>
-              <view class="item-arrow"></view>
-            </view>
-            <view class="menu-divider"></view>
-            <view class="menu-item-row" @click="goToMyCollections">
-              <view class="icon-box collection-bg">
-                <view class="inner-icon collection"></view>
-              </view>
-              <text class="item-label">我的收藏</text>
-              <view class="item-arrow"></view>
-            </view>
-          </view>
-
-          <!-- 设置与隐私组 -->
-          <view class="menu-group-card">
-            <view class="menu-item-row" @click="goToPrivacyPolicy">
-              <view class="icon-box privacy-bg">
-                <view class="inner-icon privacy"></view>
-              </view>
-              <text class="item-label">隐私政策</text>
-              <view class="item-arrow"></view>
-            </view>
-            <view class="menu-divider"></view>
-            <view class="menu-item-row" @click="clearCache">
-              <view class="icon-box cache-bg">
-                <view class="inner-icon cache"></view>
-              </view>
-              <text class="item-label">清除缓存</text>
-              <text class="cache-size">{{ cacheSizeText }}</text>
-            </view>
+              <view class="menu-divider" v-if="index < listMenuItems.length - 1"></view>
+            </template>
           </view>
 
           <!-- 退出操作 -->
-          <view class="logout-area" @click="logout">
+          <view class="logout-area" v-if="featureEnabled('logout')" @click="logout">
             <text class="logout-text">退出登录</text>
           </view>
         </view>
@@ -166,6 +117,7 @@ import { ref, onMounted, onUnmounted, getCurrentInstance, computed } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import { copyToClipboard } from '@/utils/clipboard.js';
 import membershipApi from '@/api/membership.js';
+import { showMembership, featureEnabled, featurePinned, getOrderedFeatures } from '@/config/appConfig.js';
 const instance = getCurrentInstance();
 
 // 用户信息
@@ -364,6 +316,8 @@ const toggleTheme = (e) => {
 
 // 加载会员信息
 const loadMembershipInfo = async () => {
+  // 个人版不加载会员信息
+  if (!showMembership.value) return;
   try {
     const res = await membershipApi.getMyMembership();
     if (res.code === 0) {
@@ -646,6 +600,79 @@ const goToMembershipCenter = () => {
   });
 };
 
+// 各功能对应的图标样式与跳转
+// quickBg/quickIcon: 快捷区（顶部图标格）样式；listBg/listIcon: 列表区（行项目）样式
+const MENU_HANDLERS = {
+  printMiniProgram: {
+    label: '打印资料',
+    quickBg: 'print-bg', quickIcon: 'print',
+    listBg: 'print-bg', listIcon: 'print',
+    handler: goToPrintMiniProgram
+  },
+  qqGroups: {
+    label: 'Q群讨论',
+    quickBg: 'qq-bg', quickIcon: 'qq',
+    listBg: 'qq-bg', listIcon: 'qq',
+    handler: goToQQGroups
+  },
+  checkin: {
+    label: '每日打卡',
+    quickBg: 'checkin-bg', quickIcon: 'checkin',
+    listBg: 'checkin-bg', listIcon: 'checkin',
+    handler: goToCheckin
+  },
+  drawCard: {
+    label: '放松一下',
+    quickBg: 'relax-bg', quickIcon: 'relax',
+    listBg: 'relax-bg', listIcon: 'relax',
+    handler: goToDrawCard
+  },
+  membership: {
+    label: '会员中心',
+    quickBg: 'membership2-bg', quickIcon: 'membership2',
+    listBg: 'membership-bg', listIcon: 'membership',
+    handler: goToMembershipCenter
+  },
+  ranking: {
+    label: '排行榜',
+    quickBg: 'ranking-bg', quickIcon: 'ranking',
+    listBg: 'ranking-bg', listIcon: 'ranking',
+    handler: goToRanking
+  },
+  collection: {
+    label: '我的收藏',
+    quickBg: 'collection-bg', quickIcon: 'collection',
+    listBg: 'collection-bg', listIcon: 'collection',
+    handler: goToMyCollections
+  },
+  privacyPolicy: {
+    label: '隐私政策',
+    quickBg: 'privacy-bg', quickIcon: 'privacy',
+    listBg: 'privacy-bg', listIcon: 'privacy',
+    handler: goToPrivacyPolicy
+  },
+  clearCache: {
+    label: '清除缓存',
+    quickBg: 'cache-bg', quickIcon: 'cache',
+    listBg: 'cache-bg', listIcon: 'cache',
+    handler: clearCache
+  }
+};
+
+// 置顶快捷功能：enabled 且 pinned 的 menu 功能，按 order 排序
+const pinnedMenuItems = computed(() => {
+  return getOrderedFeatures('menu', key => {
+    return MENU_HANDLERS[key] && featureEnabled(key) && featurePinned(key);
+  }).map(key => ({ key, ...MENU_HANDLERS[key] }));
+});
+
+// 未置顶列表功能：enabled 且未 pinned 的 menu 功能，按 order 排序
+const listMenuItems = computed(() => {
+  return getOrderedFeatures('menu', key => {
+    return MENU_HANDLERS[key] && featureEnabled(key) && !featurePinned(key);
+  }).map(key => ({ key, ...MENU_HANDLERS[key] }));
+});
+
 </script>
 
 <style>
@@ -893,10 +920,10 @@ const goToMembershipCenter = () => {
   padding: 30rpx;
 }
 
-/* 快捷功能入口 */
+/* 快捷功能入口（置顶功能，超过4个自动换行） */
 .quick-menu-row {
   display: flex;
-  justify-content: space-between;
+  flex-wrap: wrap;
   background: white;
   border-radius: 30rpx;
   padding: 20rpx 20rpx;
@@ -908,7 +935,8 @@ const goToMembershipCenter = () => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  flex: 1;
+  width: 25%;
+  margin-bottom: 20rpx;
 }
 
 .quick-icon-box {
@@ -1262,4 +1290,20 @@ const goToMembershipCenter = () => {
 .dark-mode .inner-icon.membership::before {
   color: #e68a00;
 }
+
+/* 置顶快捷区补充图标（会员中心/头像框/编辑资料/复制ID/退出登录） */
+.membership2-bg { background: #ffedd5; }
+.membership2 { background-color: #f59e0b; mask-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M5 16L3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5zm14 3c0 .6-.4 1-1 1H6c-.6 0-1-.4-1-1v-1h14v1z"/></svg>'); }
+
+.frame2-bg { background: #e0f2fe; }
+.frame2 { background-color: #0ea5e9; mask-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zM8 11h8v2H8v-2zm0 4h8v2H8v-2zm10-4h2v2h-2v-2zm0 4h2v2h-2v-2z"/></svg>'); }
+
+.edit2-bg { background: #fef9c3; }
+.edit2 { background-color: #ca8a04; mask-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>'); }
+
+.copy2-bg { background: #dcfce7; }
+.copy2 { background-color: #16a34a; mask-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>'); }
+
+.logout2-bg { background: #fee2e2; }
+.logout2 { background-color: #ef4444; mask-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5-5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4V5z"/></svg>'); }
 </style>

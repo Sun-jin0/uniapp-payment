@@ -1,4 +1,5 @@
 const pool = require('../config/mysql');
+const { IS_PERSONAL } = require('../config/edition');
 
 class User {
   static async find(query = {}) {
@@ -170,6 +171,11 @@ class User {
   // 检查用户组卷权限（只限制题目数量，不限制次数）
   // role: 0=普通用户, 1=超级管理员, 2,3,4...=其他管理员
   static async checkPaperPermission(userId) {
+    // 个人版：无组卷题数限制，直接放行
+    if (IS_PERSONAL) {
+      return { allowed: true, role: 0, maxQuestions: null };
+    }
+
     const user = await this.findById(userId);
     if (!user) {
       return { allowed: false, message: '用户不存在' };
@@ -197,6 +203,11 @@ class User {
 
   // 检查用户打印权限（总次数限制，与打印解析一致）
   static async checkPrintPermission(userId) {
+    // 个人版：无打印次数限制，直接放行
+    if (IS_PERSONAL) {
+      return { allowed: true, role: 0, limit: null, used: 0, remaining: null };
+    }
+
     // 直接从数据库查询最新数据，避免缓存
     const [rows] = await pool.query('SELECT * FROM users WHERE id = ?', [userId]);
     const user = rows[0];
@@ -283,6 +294,11 @@ class User {
 
   // 检查用户打印解析权限（总次数限制）
   static async checkPrintAnalysisPermission(userId) {
+    // 个人版：无打印解析次数限制，直接放行
+    if (IS_PERSONAL) {
+      return { allowed: true, role: 0, limit: null, used: 0, remaining: null };
+    }
+
     const user = await this.findById(userId);
     if (!user) {
       return { allowed: false, message: '用户不存在' };

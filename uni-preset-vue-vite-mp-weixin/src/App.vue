@@ -10,6 +10,7 @@
 import { ref, onMounted } from 'vue';
 import PrivacyAgreement from '@/components/PrivacyAgreement/PrivacyAgreement.vue';
 import { setPrivacyAgreementRef } from '@/utils/clipboard.js';
+import { loadAppConfig } from '@/config/appConfig.js';
 
 // 当前主题状态
 const isDarkMode = ref(false);
@@ -83,6 +84,9 @@ const privacyAgreementRef = ref(null);
 
 // 初始化主题
 onMounted(() => {
+  // 加载发行版配置（商业版/个人版），决定会员/兑换入口是否显示
+  loadAppConfig();
+
   // 首次加载强制使用白天模式，后续通过本地存储保存用户选择
   const currentTheme = 'light'; // 强制默认白天模式
   // uni.getStorageSync('themeMode') || 'light'; // 注释掉旧的读取逻辑

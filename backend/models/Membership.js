@@ -1,4 +1,5 @@
 const pool = require('../config/mysql');
+const { IS_PERSONAL } = require('../config/edition');
 
 /**
  * 会员系统模型 - 时间卡模式（月卡/季卡/年卡）
@@ -175,6 +176,11 @@ class Membership {
    * 检查用户做题权限
    */
   static async checkQuestionAccess(userId) {
+    // 个人版：无刷题数量限制，直接放行
+    if (IS_PERSONAL) {
+      return { canAccess: true, reason: 'personal', remaining: Infinity };
+    }
+
     const isMember = await this.isMember(userId);
     if (isMember) {
       return { canAccess: true, reason: 'member', remaining: Infinity };

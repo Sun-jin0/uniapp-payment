@@ -19,9 +19,9 @@ export default defineConfig({
     port: 5175,
     proxy: {
 	      '/api': {
-						        target: 'https://yizhansa.cn',
-						        changeOrigin: true,
-						      },
+					        target: 'http://localhost:3000',
+					        changeOrigin: true,
+					      },
 	    },
   },
 })

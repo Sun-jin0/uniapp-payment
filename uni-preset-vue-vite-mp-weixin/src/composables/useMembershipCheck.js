@@ -4,6 +4,7 @@
  */
 
 import membershipApi from '@/api/membership.js'
+import { isPersonal } from '@/config/appConfig.js'
 
 const STORAGE_PREFIX = 'membership_'
 const DAILY_PREFIX = 'membership_daily_'
@@ -42,6 +43,8 @@ export function incrementGlobalViewCount() {
  * 检查是否超过全局免费限制
  */
 export function isGlobalOverLimit() {
+  // 个人版：无限制
+  if (isPersonal.value) return false;
   return getGlobalViewCount() >= FREE_LIMIT
 }
 
@@ -49,6 +52,8 @@ export function isGlobalOverLimit() {
  * 获取剩余免费次数
  */
 export function getGlobalRemainCount() {
+  // 个人版：无限制
+  if (isPersonal.value) return Infinity;
   return Math.max(0, FREE_LIMIT - getGlobalViewCount())
 }
 
@@ -59,6 +64,9 @@ export function getGlobalRemainCount() {
  * @param {string} subjectKey - 科目key，用于生成会员弹窗信息
  */
 export function checkAndCountGlobal(subjectKey) {
+  // 个人版：无刷题数量限制，直接放行
+  if (isPersonal.value) return { canAccess: true }
+
   // 会员无限制
   if (hasValidMembershipLocal(subjectKey)) return { canAccess: true }
 
@@ -325,6 +333,11 @@ export function checkAccess(subjectKey, questionIndex) {
 }
 
 function checkAccessLocal(subjectKey, questionIndex) {
+  // 个人版：无限制，直接放行
+  if (isPersonal.value) {
+    return { canAccess: true, showPrompt: false, remaining: Infinity, isMember: false, isLoggedIn: hasToken() }
+  }
+
   const isMember = hasValidMembershipLocal(subjectKey)
   const loggedIn = hasToken()
 

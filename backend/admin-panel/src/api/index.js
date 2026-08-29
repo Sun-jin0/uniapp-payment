@@ -185,6 +185,10 @@ export const adminApi = {
   getConfigs: () => service.get('/admin/configs'),
   saveConfigs: (data) => service.post('/admin/configs', data),
 
+  // 功能开关配置（个人中心各入口显隐 + 置顶）
+  getFeatureConfigs: () => service.get('/admin/features'),
+  saveFeatureConfigs: (data) => service.post('/admin/features', data),
+
   // Public Management (Shared)
   getPublicCategories: (params) => service.get('/admin/question-bank/categories', { params }),
   

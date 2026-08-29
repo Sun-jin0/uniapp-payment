@@ -95,6 +95,8 @@ router.get('/exam-types', publicController.getExamTypes);
 // Public Question Bank routes
 router.get('/question-bank/categories', publicController.getCategories);
 router.get('/question-bank/books', publicController.getBooks);
+router.get('/question-bank/chapters', optionalAuth, publicController.getBookChapters);
+router.get('/question-bank/book-types', publicController.getBookTypes);
 router.get('/question-bank/questions', questionPageSizeLimit, questionRateLimit, optionalAuth, publicController.getQuestions);
 router.post('/question-bank/submit-answer', auth, publicController.submitAnswer);
 router.post('/question-bank/toggle-favorite', auth, publicController.toggleFavorite);
@@ -130,8 +132,6 @@ router.post('/admin/question-bank/batch-assign-chapter', adminAuth, publicContro
 // 题库配置（简单导入后配置分类、章节等）
 router.post('/admin/question-bank/configure-book', adminAuth, excelImportController.configureBook);
 router.post('/question-bank/structure', publicController.structureBook);
-router.get('/question-bank/chapters', publicController.getBookChapters);
-router.get('/question-bank/book-types', publicController.getBookTypes);
 
 // Public config route
 router.get('/config/countdown', appConfigController.getPublicConfig);

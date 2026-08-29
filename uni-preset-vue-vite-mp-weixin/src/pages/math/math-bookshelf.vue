@@ -24,38 +24,16 @@
       <section class="tools-section">
         <div class="tools-grid">
           <div class="tools-row">
-            <!-- 考点刷题 -->
-            <navigator url="/pages/math/math-knowledge-point-practice" class="tool-btn">
-              <view class="icon-box knowledge-bg">
-                <view class="inner-icon knowledge"></view>
+            <div
+              v-for="item in toolItems"
+              :key="item.key"
+              class="tool-btn"
+              @click="toolClick(item.key)"
+            >
+              <view class="icon-box" :class="item.bg">
+                <view class="inner-icon" :class="item.icon"></view>
               </view>
-              <span class="tool-btn-text">考点</span>
-            </navigator>
-            <navigator :url="`/pages/math/math-smart-paper-config?subjectId=${selectedSubjectId}`" class="tool-btn">
-              <view class="icon-box test-bg">
-                <view class="inner-icon test"></view>
-              </view>
-              <span class="tool-btn-text">组卷</span>
-            </navigator>
-            <navigator :url="`/pages/math/math-practice?subjectId=${selectedSubjectId}`" class="tool-btn">
-              <view class="icon-box bank-bg">
-                <view class="inner-icon bank"></view>
-              </view>
-              <span class="tool-btn-text">试卷</span>
-            </navigator>
-            <!-- 搜题功能 -->
-            <div class="tool-btn" @click="openSearchModal">
-              <view class="icon-box search-bg">
-                <view class="inner-icon search"></view>
-              </view>
-              <span class="tool-btn-text">搜题</span>
-            </div>
-            <!-- 我的收藏 -->
-            <div class="tool-btn" @click="goToFavorites">
-              <view class="icon-box favorites-bg">
-                <view class="inner-icon favorites"></view>
-              </view>
-              <span class="tool-btn-text">收藏</span>
+              <span class="tool-btn-text">{{ item.label }}</span>
             </div>
           </div>
         </div>
@@ -206,6 +184,7 @@ import { ref, onMounted, computed, getCurrentInstance } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import { request } from '../../api/request';
 import SvgIcon from '@/components/SvgIcon/SvgIcon.vue';
+import { featureEnabled, getOrderedFeatures } from '@/config/appConfig.js';
 
 const subjects = ref(uni.getStorageSync('math_subjects') || []);
 const selectedSubjectId = ref(uni.getStorageSync('math_selected_subject_id') || null);
@@ -518,6 +497,41 @@ const goToFavorites = () => {
     return;
   }
   uni.navigateTo({ url: '/pages/math/math-my-favorites' });
+};
+
+// 数学书架顶部工具按钮（按后端功能开关 + 排序渲染）
+const TOOL_ITEMS = {
+  mathKnowledgePoint: { label: '考点', bg: 'knowledge-bg', icon: 'knowledge' },
+  mathSmartPaper: { label: '组卷', bg: 'test-bg', icon: 'test' },
+  mathPaper: { label: '试卷', bg: 'bank-bg', icon: 'bank' },
+  mathSearch: { label: '搜题', bg: 'search-bg', icon: 'search' },
+  mathFavorites: { label: '收藏', bg: 'favorites-bg', icon: 'favorites' }
+};
+
+const toolItems = computed(() => {
+  return getOrderedFeatures('math', key => {
+    return featureEnabled(key) && TOOL_ITEMS[key];
+  }).map(key => ({ key, ...TOOL_ITEMS[key] }));
+});
+
+const toolClick = (key) => {
+  switch (key) {
+    case 'mathKnowledgePoint':
+      uni.navigateTo({ url: '/pages/math/math-knowledge-point-practice' });
+      break;
+    case 'mathSmartPaper':
+      uni.navigateTo({ url: `/pages/math/math-smart-paper-config?subjectId=${selectedSubjectId.value}` });
+      break;
+    case 'mathPaper':
+      uni.navigateTo({ url: `/pages/math/math-practice?subjectId=${selectedSubjectId.value}` });
+      break;
+    case 'mathSearch':
+      openSearchModal();
+      break;
+    case 'mathFavorites':
+      goToFavorites();
+      break;
+  }
 };
 
 const fetchSubjects = async () => {

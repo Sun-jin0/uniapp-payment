@@ -186,6 +186,12 @@ const routes = [
     meta: { title: '系统配置' }
   },
   {
+    path: '/system/features',
+    name: 'FeatureConfig',
+    component: () => import('../pages/FeatureConfig.vue'),
+    meta: { title: '功能开关' }
+  },
+  {
     path: '/system/database',
     name: 'DatabaseManage',
     component: () => import('../pages/DatabaseManage.vue'),

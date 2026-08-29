@@ -1,6 +1,89 @@
 const AppConfig = require('../models/AppConfig');
 const pool = require('../config/mysql');
 const { clearConfigCache } = require('../utils/ossUpload');
+const { getFeatures, updateFeatures, FEATURE_META, DEFAULTS, PERSONAL_OVERRIDES, DEFAULT_ORDER } = require('../config/features');
+const { EDITION, IS_PERSONAL } = require('../config/edition');
+
+// 获取功能开关配置（含元信息 + 置顶标记 + 排序，供管理后台展示）
+exports.getFeatureConfigs = async (req, res) => {
+  try {
+    const features = await getFeatures(true);
+    // 按 group 分组，菜单组按 order 排序，其余按 FEATURE_META 定义顺序
+    const groups = {
+      menu: [],
+      fixed: [],
+      math: []
+    };
+    const menuOrderIndex = {};
+    ((features.order && features.order.menu) || DEFAULT_ORDER.menu).forEach((k, i) => { menuOrderIndex[k] = i; });
+    const mathOrderIndex = {};
+    ((features.order && features.order.math) || DEFAULT_ORDER.math).forEach((k, i) => { mathOrderIndex[k] = i; });
+
+    const makeItem = (key) => ({
+      key,
+      label: FEATURE_META[key].label,
+      group: FEATURE_META[key].group,
+      description: FEATURE_META[key].description,
+      enabled: features.enabled[key] !== false,
+      pinned: !!features.pinned[key],
+      defaultValue: DEFAULTS[key],
+      // 个人版硬性覆盖的项标记为 locked，前端禁用该开关
+      locked: IS_PERSONAL && PERSONAL_OVERRIDES[key] !== undefined
+    });
+
+    for (const key of Object.keys(FEATURE_META)) {
+      const group = FEATURE_META[key].group || 'menu';
+      groups[group].push(makeItem(key));
+    }
+    // menu / math 组按 order 排序；fixed 保持定义顺序
+    groups.menu.sort((a, b) => (menuOrderIndex[a.key] ?? 999) - (menuOrderIndex[b.key] ?? 999));
+    groups.math.sort((a, b) => (mathOrderIndex[a.key] ?? 999) - (mathOrderIndex[b.key] ?? 999));
+
+    res.json({
+      code: 0,
+      data: {
+        edition: EDITION,
+        isPersonal: IS_PERSONAL,
+        groups,
+        features: [...groups.menu, ...groups.fixed, ...groups.math],
+        order: features.order || DEFAULT_ORDER
+      }
+    });
+  } catch (error) {
+    console.error('Get feature configs error:', error);
+    res.status(500).json({ code: 1, message: '获取功能开关配置失败' });
+  }
+};
+
+// 更新功能开关配置
+exports.updateFeatureConfigs = async (req, res) => {
+  try {
+    const { enabled, pinned, order } = req.body || {};
+
+    // 兼容旧格式：直接传 { name: bool } 时按 enabled 处理
+    let enabledMap = enabled;
+    let pinnedMap = pinned;
+    let orderMap = order;
+    if (enabledMap === undefined && pinnedMap === undefined && orderMap === undefined) {
+      // 若 body 本身即 flat map（旧前端），取值全部当作 enabled
+      enabledMap = Object.keys(req.body).length ? req.body : undefined;
+    }
+    if (!enabledMap && !pinnedMap && !orderMap) {
+      return res.status(400).json({ code: 1, message: '参数格式错误' });
+    }
+
+    await updateFeatures({ enabled: enabledMap, pinned: pinnedMap, order: orderMap });
+    const updated = await getFeatures(true);
+    res.json({
+      code: 0,
+      data: updated,
+      message: '保存成功'
+    });
+  } catch (error) {
+    console.error('Update feature configs error:', error);
+    res.status(500).json({ code: 1, message: '保存功能开关配置失败' });
+  }
+};
 
 exports.getPublicConfig = async (req, res) => {
   try {
