@@ -13,13 +13,13 @@ export default defineConfig({
     port: 5173,
     proxy: {
 			      '/api': {
-					        target: 'http://localhost:3000',
+					        target: 'https://yizhancs.cn',
 					        changeOrigin: true
-					      },
-					      '/latex': {
-					        target: 'http://localhost:3000',
+				      },
+				      '/latex': {
+					        target: 'https://yizhancs.cn',
 					        changeOrigin: true
-					      }
+				      }
 			    }
   },
   css: {

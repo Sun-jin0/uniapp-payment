@@ -251,7 +251,7 @@ const questions = ref([]);
 const allQuestionIds = ref([]); // 存储所有题目ID
 const loadedQuestionIds = ref(new Set()); // 已加载的题目ID
 
-// 获取文件基础路径 (从 BASE_URL 提取，如 http://localhost:3000/api -> http://localhost:3000)
+// 获取文件基础路径 (从 BASE_URL 提取，如 https://yizhancs.cn/api -> https://yizhancs.cn)
 const getFileBaseUrl = () => {
   if (!BASE_URL) return 'https://cheese.yanzhishi.cn';
   const url = BASE_URL.replace(/\/api\/?$/, '');

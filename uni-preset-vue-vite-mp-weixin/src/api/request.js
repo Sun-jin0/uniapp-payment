@@ -1,14 +1,5 @@
 const getBaseUrl = () => {
-  // #ifdef H5
-  if (import.meta.env.DEV) {
-    return '/api';
-  }
-  // #endif
-  // 开发模式（H5 已在上方处理，此处处理小程序等平台）
-  if (import.meta.env.DEV) {
-    return 'http://localhost:3000/api';
-  }
-  // 生产环境使用线上地址
+  // 统一使用线上服务器地址，不再根据开发/生产模式切换
   return 'https://yizhancs.cn/api';
 };
 
