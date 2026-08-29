@@ -210,7 +210,7 @@
             </template>
 
             <el-form-item label="前端 URL">
-              <el-input v-model="otherConfig.frontend_url" placeholder="例如：https://yizhansa.cn" />
+              <el-input v-model="otherConfig.frontend_url" placeholder="例如：https://yizhancs.cn" />
             </el-form-item>
 
             <el-form-item>

@@ -639,7 +639,7 @@ const myRecords = ref([]);
 const showShareCardModal = ref(false);
 const shareCardRef = ref(null);
 const generatedShareImage = ref(''); // 存储生成的分享图片
-const SHARE_CARD_BG = 'https://oss.yizhansa.cn/uploads/1776494672794-73xpv5.jpg';
+const SHARE_CARD_BG = 'https://oss.yizhancs.cn/uploads/1776494672794-73xpv5.jpg';
 
 // 分享配置
 const shareConfig = computed(() => {
@@ -1381,7 +1381,7 @@ const inviteFriend = () => {
     title: shareConfig.value.title,
     summary: shareConfig.value.desc,
     imageUrl: shareConfig.value.imageUrl || SHARE_CARD_BG,
-    href: 'https://yizhansa.cn',
+    href: 'https://yizhancs.cn',
     success: function(res) {
       uni.showToast({ title: '分享成功', icon: 'success' });
     },
@@ -1896,7 +1896,7 @@ export default {
 /* 顶部背景 - 与导航栏保持同色系 */
 .header-bg {
   position: relative;
-  background: url('https://oss.yizhansa.cn/uploads/1776430628218-1zjz9l.png') center/cover no-repeat;
+  background: url('https://oss.yizhancs.cn/uploads/1776430628218-1zjz9l.png') center/cover no-repeat;
   padding: 30rpx 40rpx 30rpx;
 }
 

@@ -8,7 +8,7 @@ const getBaseURL = () => {
   if (import.meta.env.DEV) {
     return '/api'
   }
-  return 'https://yizhansa.cn/api'
+  return 'https://yizhancs.cn/api'
 }
 
 const service = axios.create({

@@ -76,7 +76,7 @@
     },
     "quickapp" : {},
     "mp-weixin" : {
-        "appid" : "",
+        "appid" : "wx889475050663f9f8",
         "setting" : {
             "urlCheck" : false,
             "es6" : true,
@@ -98,9 +98,9 @@
             "request" : 60000,
             "downloadFile" : 60000
         },
-        "requestDomain" : ["https://yizhansa.cn"],
-        "downloadFileDomain" : ["https://oss.yizhansa.cn", "https://s3.hi168.com", "https://yizhansa.cn"],
-        "uploadFileDomain" : ["https://oss.yizhansa.cn", "https://s3.hi168.com", "https://yizhansa.cn"]
+        "requestDomain" : ["https://yizhancs.cn"],
+        "downloadFileDomain" : ["https://oss.yizhancs.cn", "https://s3.hi168.com", "https://yizhancs.cn"],
+        "uploadFileDomain" : ["https://oss.yizhancs.cn", "https://s3.hi168.com", "https://yizhancs.cn"]
     },
     "mp-alipay" : {
         "usingComponents" : true

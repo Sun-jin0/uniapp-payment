@@ -201,7 +201,7 @@ const uploadImage = (filePath) => {
   uni.showLoading({ title: '上传中...' });
   
   // 获取API基础URL（开发模式使用代理地址）
-  const apiBaseUrl = uni.getStorageSync('apiBaseUrl') || (import.meta.env.DEV ? '/api' : 'https://yizhansa.cn/api');
+  const apiBaseUrl = uni.getStorageSync('apiBaseUrl') || (import.meta.env.DEV ? '/api' : 'https://yizhancs.cn/api');
   const token = uni.getStorageSync('token') || '';
   
   console.log('上传图片到:', `${apiBaseUrl}/upload/image`);

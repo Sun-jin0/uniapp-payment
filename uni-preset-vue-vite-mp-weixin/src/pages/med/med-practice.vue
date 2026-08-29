@@ -48,7 +48,7 @@
       </view>
 
       <!-- 会员状态提示 -->
-      <view class="membership-status-bar" v-if="!isMember && remainFreeCount > 0">
+      <view class="membership-status-bar" v-if="!isMember && remainFreeCount > 0 && !isPersonal">
         <text class="status-text">今日剩余免费: {{ remainFreeCount }}次</text>
         <view class="status-progress">
           <view class="status-progress-fill" :style="{ width: ((FREE_LIMIT - remainFreeCount) / FREE_LIMIT * 100) + '%' }"></view>
@@ -614,6 +614,7 @@ import SvgIcon from '@/components/SvgIcon/SvgIcon.vue';
 import { checkTextContent } from '@/utils/contentSecurity.js';
 import MembershipModal from '@/components/MembershipModal/MembershipModal.vue';
 import { checkAccess, recordQuestionView, getFreeLimit, checkAndCountGlobal, getGlobalViewCount, isGlobalOverLimit, hasValidMembershipLocal } from '@/composables/useMembershipCheck.js';
+import { isPersonal } from '@/config/appConfig.js';
 
 const FREE_LIMIT = getFreeLimit();
 const isMember = ref(false);

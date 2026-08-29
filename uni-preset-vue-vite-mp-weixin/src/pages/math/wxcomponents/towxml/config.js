@@ -3,7 +3,7 @@ module.exports = {
 
     // 数学公式解析API（开发模式使用本地代理，生产使用线上地址）
     latex:{
-        api: (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.DEV) ? '/latex?tex' : 'https://yizhansa.cn/latex?tex'
+        api: (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.DEV) ? '/latex?tex' : 'https://yizhancs.cn/latex?tex'
     },
 
     // yuml图解析APPI

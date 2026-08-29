@@ -8,6 +8,7 @@
 
 <script setup>
 import { ref, onMounted } from 'vue';
+import { onLaunch } from '@dcloudio/uni-app';
 import PrivacyAgreement from '@/components/PrivacyAgreement/PrivacyAgreement.vue';
 import { setPrivacyAgreementRef } from '@/utils/clipboard.js';
 import { loadAppConfig } from '@/config/appConfig.js';
@@ -81,6 +82,11 @@ const toggleTheme = (darkMode) => {
 
 // 隐私协议弹窗引用
 const privacyAgreementRef = ref(null);
+
+// 应用启动即加载发行版配置（小程序端要知道用 onLaunch 而非 vue onMounted）
+onLaunch(() => {
+  loadAppConfig();
+});
 
 // 初始化主题
 onMounted(() => {

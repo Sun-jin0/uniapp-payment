@@ -48,7 +48,7 @@
       </view>
 
       <!-- 会员状态提示 -->
-      <view class="membership-status-bar" v-if="!isMember && remainFreeCount > 0">
+      <view class="membership-status-bar" v-if="!isMember && remainFreeCount > 0 && !isPersonal">
         <text class="status-text">今日剩余免费: {{ remainFreeCount }}次</text>
         <view class="status-progress">
           <view class="status-progress-fill" :style="{ width: ((FREE_LIMIT - remainFreeCount) / FREE_LIMIT * 100) + '%' }"></view>
@@ -840,6 +840,7 @@ import SvgIcon from '@/components/SvgIcon/SvgIcon.vue';
 import { checkTextContent } from '@/utils/contentSecurity.js';
 import MembershipModal from '@/components/MembershipModal/MembershipModal.vue';
 import { checkAccess, recordQuestionView, getFreeLimit, hasValidMembershipLocal, getSubjectConfig, checkAndCountGlobal, getGlobalViewCount, isGlobalOverLimit } from '@/composables/useMembershipCheck.js';
+import { isPersonal } from '@/config/appConfig.js';
 
 const FREE_LIMIT = getFreeLimit();
 const isMember = ref(false);
@@ -1694,8 +1695,10 @@ const initData = () => {
   const token = uni.getStorageSync('token');
   if (token) {
     fetchUserSettings();
-    // 异步检查后端会员状态，防止本地存储未同步导致会员被限制
-    checkMembershipFromBackend();
+    // 个人版不检查会员状态
+    if (!isPersonal.value) {
+      checkMembershipFromBackend();
+    }
   }
 };
 
@@ -1724,6 +1727,10 @@ const checkMembershipFromBackend = async () => {
 
 // 页面重新显示时刷新会员状态（从购买页/登录页返回时）
 onShow(() => {
+  if (isPersonal.value) {
+    isMember.value = true;
+    return;
+  }
   if (hasValidMembershipLocal('public')) {
     isMember.value = true;
   } else {

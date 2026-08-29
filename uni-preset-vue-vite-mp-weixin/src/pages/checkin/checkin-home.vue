@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <view class="checkin-home">
     <!-- Banner区域 -->
     <view class="banner">
@@ -162,7 +162,7 @@ const shareConfig = {
   title: '🔥 加入学习打卡，一起进步！',
   desc: '坚持每一天，进步看得见！💪 多种打卡任务等你来挑战！',
   path: '/pages/checkin/checkin-home',
-  imageUrl: 'https://oss.yizhansa.cn/uploads/1776430628218-1zjz9l.png'
+  imageUrl: 'https://oss.yizhancs.cn/uploads/1776430628218-1zjz9l.png'
 };
 
 // 暴露给 Options API
@@ -242,7 +242,7 @@ export default {
   left: 0;
   right: 0;
   bottom: 0;
-  background: url('https://oss.yizhansa.cn/uploads/1776430628218-1zjz9l.png') center/cover no-repeat;
+  background: url('https://oss.yizhancs.cn/uploads/1776430628218-1zjz9l.png') center/cover no-repeat;
   border-radius: 0 0 30rpx 30rpx;
 }
 
