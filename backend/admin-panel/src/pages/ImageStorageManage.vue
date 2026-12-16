@@ -93,6 +93,9 @@
             <el-button type="info" @click="handleScanAllImages">
               扫描所有图片
             </el-button>
+            <el-button type="success" @click="handleBatchReplaceFromImgBB" :disabled="selectedImages.length === 0">
+              批量ImgBB→OSS
+            </el-button>
             <el-button @click="loadStats">刷新统计</el-button>
           </div>
         </div>
@@ -155,6 +158,7 @@
           <template #default="{ row }">
             <el-button type="warning" size="small" @click="handleEdit(row)">修改</el-button>
             <el-button type="info" size="small" @click="handleReplace(row)">替换</el-button>
+            <el-button type="success" size="small" @click="handleReplaceFromImgBB(row)" :disabled="!row.imgbb_url || row.oss_status === 1">ImgBB→OSS</el-button>
             <el-button type="danger" size="small" @click="handleDelete(row)">删除</el-button>
           </template>
         </el-table-column>
@@ -391,6 +395,39 @@
         <el-button type="primary" @click="submitReplace" :loading="replaceLoading">确认替换</el-button>
       </template>
     </el-dialog>
+
+    <!-- 批量ImgBB→OSS进度弹窗 -->
+    <el-dialog v-model="batchReplaceDialogVisible" title="批量从ImgBB替换到OSS" width="700px" :close-on-click-modal="false" :close-on-press-escape="false">
+      <div class="batch-replace-info">
+        <el-alert
+          :title="`将选中图片从ImgBB下载后重新上传到OSS，无ImgBB URL的将自动跳过`"
+          type="info"
+          :closable="false"
+          class="mb-20"
+        />
+        <div v-if="batchReplaceLoading" class="batch-progress">
+          <el-progress :percentage="batchReplaceProgress" :format="() => `${batchReplaceDone}/${batchReplaceTotal}`" />
+          <p class="batch-status-text">{{ batchReplaceStatusText }}</p>
+        </div>
+        <div v-if="batchReplaceResults.length > 0" class="batch-results">
+          <h4>替换结果</h4>
+          <el-table :data="batchReplaceResults" max-height="300" size="small">
+            <el-table-column prop="name" label="文件名" min-width="150" show-overflow-tooltip />
+            <el-table-column label="状态" width="100">
+              <template #default="{ row }">
+                <el-tag :type="row.status === 'success' ? 'success' : row.status === 'skipped' ? 'info' : 'danger'" size="small">
+                  {{ row.status === 'success' ? '成功' : row.status === 'skipped' ? '跳过' : '失败' }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column prop="reason" label="说明" min-width="200" show-overflow-tooltip />
+          </el-table>
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="batchReplaceDialogVisible = false" :disabled="batchReplaceLoading">关闭</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -595,7 +632,15 @@ const handleEdit = (row) => {
 const handleUpdate = async () => {
   updateLoading.value = true
   try {
-    // TODO: 调用更新API
+    // 调用更新API保存到数据库
+    await adminApi.updateImage(editForm.id, {
+      oss_url: editForm.oss_url,
+      imgbb_url: editForm.imgbb_url,
+      image_name: editForm.image_name,
+      source_type: editForm.source_type,
+      remark: editForm.remark
+    })
+    
     // 更新所有引用此图片的地方
     await updateImageReferences(editForm.id, {
       oss_url: editForm.oss_url,
@@ -626,13 +671,17 @@ const updateImageReferences = async (imageId, newUrls) => {
     for (const usage of usageLog) {
       switch (usage.usage_type) {
         case 'user_avatar':
-          await axios.put(`/api/admin/users/${usage.usage_id}/avatar`, {
+          await axios.put(`/api/admin/users/${usage.usage_id}`, {
             avatar: newUrls.oss_url || newUrls.imgbb_url
+          }, {
+            headers: { 'Authorization': 'Bearer ' + localStorage.getItem('admin_token') }
           })
           break
         case 'banner':
           await axios.put(`/api/admin/banners/${usage.usage_id}`, {
             image_url: newUrls.oss_url || newUrls.imgbb_url
+          }, {
+            headers: { 'Authorization': 'Bearer ' + localStorage.getItem('admin_token') }
           })
           break
         case 'question':
@@ -947,6 +996,131 @@ const submitReplace = async () => {
   }
 }
 
+// ImgBB→OSS替换
+const batchReplaceDialogVisible = ref(false)
+const batchReplaceLoading = ref(false)
+const batchReplaceProgress = ref(0)
+const batchReplaceTotal = ref(0)
+const batchReplaceDone = ref(0)
+const batchReplaceStatusText = ref('')
+const batchReplaceResults = ref([])
+
+// 单个ImgBB→OSS替换
+const handleReplaceFromImgBB = async (row) => {
+  if (!row.imgbb_url || row.oss_status === 1) {
+    ElMessage.warning('该图片没有ImgBB URL或已有OSS URL')
+    return
+  }
+  try {
+    const res = await adminApi.replaceFromImgBB(row.id)
+    if (res.code === 0) {
+      const data = res.data
+      let msg = 'ImgBB→OSS替换成功'
+      if (data.updatedReferences?.success?.length > 0) {
+        msg += `，已更新 ${data.updatedReferences.success.length} 处引用`
+      }
+      ElMessage.success(msg)
+      await loadImages()
+      await loadStats()
+    } else {
+      ElMessage.error(res.message || '替换失败')
+    }
+  } catch (error) {
+    console.error('ImgBB→OSS替换失败:', error)
+    ElMessage.error('替换失败: ' + (error.message || '未知错误'))
+  }
+}
+
+// 批量ImgBB→OSS替换
+const handleBatchReplaceFromImgBB = async () => {
+  if (selectedImages.value.length === 0) {
+    ElMessage.warning('请先选择图片')
+    return
+  }
+  
+  // 过滤出有ImgBB URL且没有OSS URL的图片
+  const eligibleImages = selectedImages.value.filter(img => img.imgbb_url && img.oss_status !== 1)
+  if (eligibleImages.length === 0) {
+    ElMessage.warning('选中的图片中没有可替换的（需要ImgBB URL且无OSS URL）')
+    return
+  }
+  
+  try {
+    await ElMessageBox.confirm(
+      `将把 ${eligibleImages.length} 张图片从ImgBB替换到OSS，无ImgBB URL的将自动跳过。是否继续？`,
+      '批量ImgBB→OSS',
+      { confirmButtonText: '确认', cancelButtonText: '取消', type: 'warning' }
+    )
+  } catch {
+    return
+  }
+  
+  const ids = eligibleImages.map(img => img.id)
+  batchReplaceDialogVisible.value = true
+  batchReplaceLoading.value = true
+  batchReplaceProgress.value = 0
+  batchReplaceTotal.value = ids.length
+  batchReplaceDone.value = 0
+  batchReplaceStatusText.value = '正在批量替换...'
+  batchReplaceResults.value = []
+  
+  try {
+    // 逐个处理，显示进度
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i]
+      const img = eligibleImages.find(img => img.id === id)
+      batchReplaceStatusText.value = `正在处理: ${img?.image_name || id} (${i + 1}/${ids.length})`
+      batchReplaceDone.value = i
+      batchReplaceProgress.value = Math.round((i / ids.length) * 100)
+      
+      try {
+        const res = await adminApi.replaceFromImgBB(id)
+        if (res.code === 0) {
+          batchReplaceResults.value.push({
+            name: img?.image_name || `ID:${id}`,
+            status: 'success',
+            reason: '替换成功' + (res.data?.updatedReferences?.success?.length ? `，更新${res.data.updatedReferences.success.length}处引用` : '')
+          })
+        } else {
+          batchReplaceResults.value.push({
+            name: img?.image_name || `ID:${id}`,
+            status: 'failed',
+            reason: res.message || '替换失败'
+          })
+        }
+      } catch (error) {
+        batchReplaceResults.value.push({
+          name: img?.image_name || `ID:${id}`,
+          status: 'failed',
+          reason: error.message || '请求异常'
+        })
+      }
+      
+      // 间隔500ms避免过快请求
+      if (i < ids.length - 1) {
+        await new Promise(resolve => setTimeout(resolve, 500))
+      }
+    }
+    
+    batchReplaceDone.value = ids.length
+    batchReplaceProgress.value = 100
+    batchReplaceStatusText.value = '批量替换完成'
+    batchReplaceLoading.value = false
+    
+    const successCount = batchReplaceResults.value.filter(r => r.status === 'success').length
+    const failedCount = batchReplaceResults.value.filter(r => r.status === 'failed').length
+    ElMessage.success(`批量替换完成: 成功${successCount}个, 失败${failedCount}个`)
+    
+    await loadImages()
+    await loadStats()
+  } catch (error) {
+    console.error('批量替换异常:', error)
+    batchReplaceStatusText.value = '批量替换异常'
+    batchReplaceLoading.value = false
+    ElMessage.error('批量替换异常: ' + (error.message || '未知错误'))
+  }
+}
+
 onMounted(() => {
   loadStats()
   loadImages()
@@ -1039,6 +1213,30 @@ watch([scanUrlPrefixFilter, scanUrlFilter], () => {
     color: #e6a23c;
     font-size: 13px;
     margin-top: 5px;
+  }
+}
+
+.batch-replace-info {
+  .mb-20 {
+    margin-bottom: 20px;
+  }
+  
+  .batch-progress {
+    margin: 20px 0;
+    
+    .batch-status-text {
+      margin-top: 10px;
+      font-size: 14px;
+      color: #606266;
+    }
+  }
+  
+  .batch-results {
+    margin-top: 20px;
+    
+    h4 {
+      margin-bottom: 10px;
+    }
   }
 }
 </style>

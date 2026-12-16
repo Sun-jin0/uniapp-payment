@@ -679,6 +679,234 @@ const scanAllImages = async (req, res) => {
   }
 };
 
+/**
+ * 从ImgBB URL下载图片并上传到OSS（单个）
+ */
+const replaceFromImgBB = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    // 获取图片记录
+    const image = await ImageManagement.findById(id);
+    if (!image) {
+      return res.status(404).json(errorResponse('图片不存在'));
+    }
+
+    if (!image.imgbb_url) {
+      return res.status(400).json(errorResponse('该图片没有ImgBB URL，无法替换'));
+    }
+
+    if (image.oss_url && image.oss_status === 1) {
+      return res.status(400).json(errorResponse('该图片已有OSS URL，无需替换'));
+    }
+
+    console.log(`🔄 从ImgBB下载图片: ${image.imgbb_url}`);
+
+    // 从ImgBB下载图片
+    const downloadResponse = await axios.get(image.imgbb_url, {
+      responseType: 'arraybuffer',
+      timeout: 60000
+    });
+
+    const buffer = Buffer.from(downloadResponse.data);
+    const contentType = downloadResponse.headers['content-type'] || 'image/jpeg';
+    const extMap = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif', 'image/webp': '.webp', 'image/bmp': '.bmp' };
+    const ext = extMap[contentType] || '.jpg';
+
+    // 保存到临时文件
+    const tmpDir = path.join(__dirname, '..', 'uploads', 'tmp');
+    if (!fs.existsSync(tmpDir)) {
+      fs.mkdirSync(tmpDir, { recursive: true });
+    }
+    const tmpPath = path.join(tmpDir, `imgbb-${Date.now()}${ext}`);
+    fs.writeFileSync(tmpPath, buffer);
+
+    // 上传到OSS
+    console.log('📤 开始上传到OSS:', tmpPath);
+    const ossUrl = await uploadToOSS(tmpPath);
+
+    if (!ossUrl) {
+      // 清理临时文件
+      try { fs.unlinkSync(tmpPath); } catch (e) {}
+      return res.status(500).json(errorResponse('OSS上传失败'));
+    }
+
+    console.log('✅ OSS上传成功:', ossUrl);
+
+    // 更新数据库
+    await ImageManagement.update(id, {
+      oss_url: ossUrl,
+      oss_bucket: 'ojdl1',
+      oss_object_key: ossUrl.split('/').pop(),
+      oss_status: 1
+    });
+
+    // 全局替换URL引用：将旧的imgbb_url替换为新的oss_url
+    const updateResults = await globalImageUrlReplace([image.imgbb_url], ossUrl);
+
+    // 清理临时文件
+    try { fs.unlinkSync(tmpPath); } catch (e) {}
+
+    res.json(successResponse({
+      id,
+      ossUrl,
+      imgbbUrl: image.imgbb_url,
+      updatedReferences: updateResults
+    }, '从ImgBB替换到OSS成功'));
+  } catch (error) {
+    console.error('从ImgBB替换失败:', error);
+    res.status(500).json(errorResponse('从ImgBB替换失败: ' + error.message));
+  }
+};
+
+/**
+ * 批量从ImgBB URL下载图片并上传到OSS
+ */
+const batchReplaceFromImgBB = async (req, res) => {
+  try {
+    const { ids, source_type } = req.body; // 指定ID列表或source_type筛选
+    // 如果没有指定ids，则查询需要替换的图片
+    let imagesToReplace;
+    if (ids && ids.length > 0) {
+      imagesToReplace = [];
+      for (const id of ids) {
+        const img = await ImageManagement.findById(id);
+        if (img && img.imgbb_url && (!img.oss_url || img.oss_status !== 1)) {
+          imagesToReplace.push(img);
+        }
+      }
+    } else {
+      // 查询所有有ImgBB URL但没有OSS URL的图片，支持source_type筛选
+      const mysqlPool = require('../config/mysql');
+      let sql = `SELECT * FROM image_management WHERE imgbb_url IS NOT NULL AND imgbb_url != '' AND (oss_url IS NULL OR oss_url = '' OR oss_status = 0)`;
+      const params = [];
+      if (source_type) {
+        sql += ` AND source_type = ?`;
+        params.push(source_type);
+      }
+      const [rows] = await mysqlPool.execute(sql, params);
+      imagesToReplace = rows;
+    }
+
+    if (imagesToReplace.length === 0) {
+      return res.json(successResponse({ total: 0, success: 0, failed: 0, results: [] }, '没有需要替换的图片'));
+    }
+
+    console.log(`🔄 开始批量从ImgBB替换，共 ${imagesToReplace.length} 张图片`);
+
+    const results = { total: imagesToReplace.length, success: 0, failed: 0, details: [] };
+
+    // 逐个处理，避免并发过多
+    for (const image of imagesToReplace) {
+      try {
+        if (!image.imgbb_url) {
+          results.failed++;
+          results.details.push({ id: image.id, name: image.image_name, status: 'skipped', reason: '无ImgBB URL' });
+          continue;
+        }
+
+        console.log(`📥 下载: ${image.image_name} -> ${image.imgbb_url}`);
+
+        // 从ImgBB下载
+        const downloadResponse = await axios.get(image.imgbb_url, {
+          responseType: 'arraybuffer',
+          timeout: 60000
+        });
+
+        const buffer = Buffer.from(downloadResponse.data);
+        const contentType = downloadResponse.headers['content-type'] || 'image/jpeg';
+        const extMap = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif', 'image/webp': '.webp', 'image/bmp': '.bmp' };
+        const ext = extMap[contentType] || '.jpg';
+
+        // 保存临时文件
+        const tmpDir = path.join(__dirname, '..', 'uploads', 'tmp');
+        if (!fs.existsSync(tmpDir)) {
+          fs.mkdirSync(tmpDir, { recursive: true });
+        }
+        const tmpPath = path.join(tmpDir, `imgbb-batch-${Date.now()}-${Math.random().toString(36).substr(2, 6)}${ext}`);
+        fs.writeFileSync(tmpPath, buffer);
+
+        // 上传到OSS
+        const ossUrl = await uploadToOSS(tmpPath);
+
+        // 清理临时文件
+        try { fs.unlinkSync(tmpPath); } catch (e) {}
+
+        if (!ossUrl) {
+          results.failed++;
+          results.details.push({ id: image.id, name: image.image_name, status: 'failed', reason: 'OSS上传失败' });
+          continue;
+        }
+
+        // 更新数据库
+        await ImageManagement.update(image.id, {
+          oss_url: ossUrl,
+          oss_bucket: 'ojdl1',
+          oss_object_key: ossUrl.split('/').pop(),
+          oss_status: 1
+        });
+
+        // 全局替换URL引用
+        await globalImageUrlReplace([image.imgbb_url], ossUrl);
+
+        results.success++;
+        results.details.push({ id: image.id, name: image.image_name, status: 'success', ossUrl, imgbbUrl: image.imgbb_url });
+        console.log(`✅ 替换成功: ${image.image_name}`);
+
+        // 短暂延迟，避免请求过快
+        await new Promise(resolve => setTimeout(resolve, 500));
+      } catch (error) {
+        results.failed++;
+        results.details.push({ id: image.id, name: image.image_name, status: 'failed', reason: error.message });
+        console.error(`❌ 替换失败: ${image.image_name}`, error.message);
+      }
+    }
+
+    console.log(`🎉 批量替换完成: 成功 ${results.success}, 失败 ${results.failed}`);
+    res.json(successResponse(results, `批量替换完成：成功 ${results.success}，失败 ${results.failed}`));
+  } catch (error) {
+    console.error('批量从ImgBB替换失败:', error);
+    res.status(500).json(errorResponse('批量从ImgBB替换失败: ' + error.message));
+  }
+};
+
+// 更新图片信息
+const updateImage = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const data = req.body;
+
+    // 查找图片
+    const image = await ImageManagement.findById(id);
+    if (!image) {
+      return res.status(404).json(errorResponse('图片不存在'));
+    }
+
+    // 只允许更新的字段
+    const allowedFields = ['image_name', 'oss_url', 'oss_bucket', 'oss_object_key', 'oss_status', 'imgbb_url', 'imgbb_delete_url', 'imgbb_id', 'imgbb_status', 'source_type', 'source_id', 'status', 'remark'];
+    const updateData = {};
+    for (const field of allowedFields) {
+      if (data[field] !== undefined) {
+        updateData[field] = data[field];
+      }
+    }
+
+    if (Object.keys(updateData).length === 0) {
+      return res.status(400).json(errorResponse('没有需要更新的字段'));
+    }
+
+    const result = await ImageManagement.update(id, updateData);
+    if (result) {
+      res.json(successResponse({ id, ...updateData }, '更新成功'));
+    } else {
+      res.status(400).json(errorResponse('更新失败'));
+    }
+  } catch (error) {
+    console.error('更新图片信息失败:', error);
+    res.status(500).json(errorResponse('更新图片信息失败: ' + error.message));
+  }
+};
+
 module.exports = {
   uploadImage,
   getImageList,
@@ -687,5 +915,8 @@ module.exports = {
   batchDeleteImages,
   getStats,
   replaceImage,
-  scanAllImages
+  replaceFromImgBB,
+  batchReplaceFromImgBB,
+  scanAllImages,
+  updateImage
 };

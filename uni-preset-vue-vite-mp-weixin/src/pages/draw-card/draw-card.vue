@@ -1,5 +1,5 @@
 <template>
-  <view class="container">
+  <view class="container" :style="{ backgroundImage: `url(${OSS_BASE_URL}/uploads/1775023040746-ex79fg.png)` }">
     <!-- 抽卡主区域 -->
     <view class="main-card-area">
       <!-- 查看奖池按钮 - 右上角 -->
@@ -138,13 +138,14 @@
 
     <!-- 抽卡动效 -->
     <view class="animation-overlay" v-if="showAnimation">
-      <image class="draw-animation" src="https://oss.yizhancs.cn/uploads/1774972328440-pamhum.gif" mode="aspectFit"></image>
+      <image class="draw-animation" :src="`${OSS_BASE_URL}/uploads/1774972328440-pamhum.gif`" mode="aspectFit"></image>
     </view>
   </view>
 </template>
 
 <script setup>
 import { ref, computed, onMounted, getCurrentInstance } from 'vue';
+import { OSS_BASE_URL } from '../../api/request.js';
 
 const instance = getCurrentInstance();
 
@@ -188,11 +189,11 @@ const getRarityText = (rarity) => {
 
 // 层级图标
 const tierIcons = {
-  legendary: 'https://oss.yizhancs.cn/uploads/1775018236016-kj6htv.png',
-  epic: 'https://oss.yizhancs.cn/uploads/1775018241859-vaxvfb.png',
-  rare: 'https://oss.yizhancs.cn/uploads/1775018243601-dgvta9.png',
-  common: 'https://oss.yizhancs.cn/uploads/1775018245255-flvsan.png',
-  consolation: 'https://oss.yizhancs.cn/uploads/1775018245255-flvsan.png'
+  legendary: `${OSS_BASE_URL}/uploads/1775018236016-kj6htv.png`,
+  epic: `${OSS_BASE_URL}/uploads/1775018241859-vaxvfb.png`,
+  rare: `${OSS_BASE_URL}/uploads/1775018243601-dgvta9.png`,
+  common: `${OSS_BASE_URL}/uploads/1775018245255-flvsan.png`,
+  consolation: `${OSS_BASE_URL}/uploads/1775018245255-flvsan.png`
 };
 
 const getTierIcon = (tier) => {
@@ -438,7 +439,6 @@ onMounted(async () => {
 <style lang="scss" scoped>
 .container {
   min-height: 100vh;
-  background-image: url('https://oss.yizhancs.cn/uploads/1775023040746-ex79fg.png');
   background-size: 100% auto;
   background-position: top center;
   background-repeat: no-repeat;

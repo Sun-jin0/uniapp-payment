@@ -1,9 +1,22 @@
 const getBaseUrl = () => {
-  // 统一使用线上服务器地址，不再根据开发/生产模式切换
-  return 'https://yizhancs.cn/api';
+  // #ifdef H5
+  if (import.meta.env.DEV) {
+    return '/api';
+  }
+  // #endif
+  // 开发模式（H5 已在上方处理，此处处理小程序等平台）
+  if (import.meta.env.DEV) {
+    return 'http://localhost:3000/api';
+  }
+  // 生产环境使用当前构建版本的线上地址（A=商业版 yizhansa.cn / B=个人版 yizhancs.cn）
+  return __API_BASE__;
 };
 
 export const BASE_URL = getBaseUrl();
+
+// A/B 版本 OSS 域名与站点域名（A=商业版 yizhansa.cn / B=个人版 yizhancs.cn）
+export const OSS_BASE_URL = __EDITION__ === 'a' ? 'https://oss.yizhansa.cn' : 'https://oss.yizhancs.cn';
+export const SITE_URL = __EDITION__ === 'a' ? 'https://yizhansa.cn' : 'https://yizhancs.cn';
 
 import { getHmacKey } from '@/utils/keyObfuscation.js';
 import CryptoJS from 'crypto-js';

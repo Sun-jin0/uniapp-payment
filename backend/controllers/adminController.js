@@ -102,6 +102,7 @@ const updateUser = async (req, res) => {
     if (password) updateData.password = password;
     if (role) updateData.role = role;
     if (status) updateData.status = status;
+    if (req.body.avatar !== undefined) updateData.avatar = req.body.avatar;
     
     await User.updateById(id, updateData);
     

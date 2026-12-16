@@ -14,8 +14,8 @@ import { clearKeyCache } from './keyObfuscation.js';
 const ALLOWED_DOMAINS = [
   'localhost',
   '127.0.0.1',
-  'yizhancs.cn',
-  'www.yizhancs.cn',
+  __EDITION__ === 'a' ? 'yizhansa.cn' : 'yizhancs.cn',
+  __EDITION__ === 'a' ? 'www.yizhansa.cn' : 'www.yizhancs.cn',
   'servicewechat.com',  // 微信小程序域名
   'wxapp.qq.com',       // 微信小程序
 ];

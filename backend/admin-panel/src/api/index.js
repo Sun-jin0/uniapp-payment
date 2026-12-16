@@ -380,7 +380,14 @@ export const adminApi = {
   deleteImage: (id) => service.delete(`/admin/images/${id}`),
   getImageDetail: (id) => service.get(`/admin/images/${id}`),
   updateImageUsage: (id, data) => service.put(`/admin/images/${id}/usage`, data),
+  updateImage: (id, data) => service.put(`/admin/images/${id}`, data),
   scanAllImages: (data) => service.post('/admin/images/scan', data),
+  replaceImage: (id, formData) => service.post(`/admin/images/${id}/replace`, formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 120000
+  }),
+  replaceFromImgBB: (id) => service.post(`/admin/images/${id}/replace-from-imgbb`, {}, { timeout: 120000 }),
+  batchReplaceFromImgBB: (ids, sourceType) => service.post('/admin/images/batch-replace-from-imgbb', { ids, source_type: sourceType }, { timeout: 0 }),
   
   // 打卡管理
   getCheckinCategories: () => service.get('/checkin-category/admin/categories'),

@@ -193,7 +193,7 @@ const loadUserInfo = async () => {
 	      const avatarSrc = localAvatar || serverAvatar;
 	      // 确保头像URL是完整的
 	      if (avatarSrc && !avatarSrc.startsWith('http')) {
-		        const baseUrl = 'https://yizhancs.cn/api';
+		        const baseUrl = import.meta.env.DEV ? '/api' : __API_BASE__;
 		        userAvatar.value = baseUrl + (avatarSrc.startsWith('/') ? avatarSrc : '/' + avatarSrc);
 		      } else {
 	        userAvatar.value = avatarSrc || '';

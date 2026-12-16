@@ -108,6 +108,10 @@
 
     
 
+      <!-- 主要内容区：平板横屏时左右两栏，手机端单列 -->
+    <view class="main-columns">
+      <view class="main-col-left">
+
       <!-- 精选刷题区域 -->
       <view class="selection-section">
       <view class="selection-tabs-header">
@@ -204,6 +208,9 @@
       </view>
     </view>
     
+    </view>
+      <view class="main-col-right">
+
     <!-- 学习数据 -->
     <view class="stats-section">
       <view class="section-header">
@@ -320,6 +327,8 @@
     </view>
 
     
+  </view>
+    </view>
   </view>
 
   <!-- 公告/广告弹窗 -->
@@ -479,12 +488,22 @@ const selectedSelectionList = computed(() => {
   return selectionList.value.filter(item => item.category === 'selected');
 });
 
+// 精选刷题栅格列数（H5 端根据屏幕宽度响应式调整，保证 swiper 高度计算与列数同步）
+const selectionColumns = ref(2);
+
+const updateSelectionColumns = () => {
+  // #ifdef H5
+  const width = window.innerWidth;
+  selectionColumns.value = width >= 768 ? 3 : 2;
+  // #endif
+};
+
 const selectionSwiperHeight = computed(() => {
   const list = activeCategory.value === 'public' ? publicSelectionList.value : professionalSelectionList.value;
 
   if (list.length === 0) return '180rpx';
 
-  const rows = Math.ceil(list.length / 2);
+  const rows = Math.ceil(list.length / selectionColumns.value);
   const maxCardHeight = Math.max(...list.map(item => item.height || 100));
   // 总高度 = grid上下padding(16rpx) + 卡片高度×行数 + 行间距×(行数-1) + 底部安全间距(28rpx)
   // 此前缺少 grid padding(16rpx) 导致内容超出 swiper 高度，最后一行被裁切
@@ -1468,7 +1487,13 @@ const getDarkerColor = (color) => {
 onMounted(async () => {
   // 检查版本更新
   checkUpdate();
-  
+
+  // H5 端响应式：初始化栅格列数并监听窗口尺寸变化（横竖屏切换时同步重排）
+  // #ifdef H5
+  updateSelectionColumns();
+  window.addEventListener('resize', updateSelectionColumns);
+  // #endif
+
   // 获取系统信息
   const systemInfo = uni.getSystemInfoSync();
   statusBarHeight.value = systemInfo.statusBarHeight || 0;
@@ -1562,6 +1587,9 @@ onMounted(async () => {
 
 // 页面卸载时取消事件监听
 onUnmounted(() => {
+  // #ifdef H5
+  window.removeEventListener('resize', updateSelectionColumns);
+  // #endif
   uni.$off('themeChange');
   uni.$off('bannerChange');
   uni.$off('articleChange');
@@ -3554,4 +3582,36 @@ page {
   background: #444;
   color: #ccc;
 }
+
+/* #ifdef H5 */
+/* ============ H5 平板/桌面端响应式适配 ============ */
+
+/* 平板竖屏及以上：精选刷题栅格加密为 3 列，避免卡片被横向拉宽而比例失衡 */
+@media screen and (min-width: 768px) {
+  .selection-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+/* 平板横屏 / 桌面（≥1024px）：主要内容（左）+ 学习数据（右）左右两栏 */
+@media screen and (min-width: 1024px) {
+  .main-columns {
+    display: flex;
+    align-items: flex-start;
+    gap: 24rpx;
+  }
+  .main-col-left {
+    flex: 1.55;
+    min-width: 0;
+  }
+  .main-col-right {
+    flex: 1;
+    min-width: 0;
+  }
+  /* 右栏“学习数据”两个统计卡片改为上下堆叠，避免栏宽过窄被挤压 */
+  .stats-grid {
+    grid-template-columns: 1fr;
+  }
+}
+/* #endif */
 </style>

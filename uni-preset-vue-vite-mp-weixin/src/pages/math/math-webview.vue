@@ -12,7 +12,7 @@ const webUrl = ref('')
 
 onLoad((options) => {
   const token = uni.getStorageSync('token')
-  const baseUrl = 'https://yizhancs.cn'
+  const baseUrl = 'http://localhost:5175'
   
   if (token) {
     webUrl.value = `${baseUrl}/?token=${token}`

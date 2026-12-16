@@ -2,7 +2,7 @@
   <view class="checkin-home">
     <!-- Banner区域 -->
     <view class="banner">
-      <view class="banner-bg"></view>
+      <view class="banner-bg" :style="{ background: `url(${OSS_BASE_URL}/uploads/1776430628218-1zjz9l.png) center/cover no-repeat` }"></view>
     </view>
 
     <!-- 打卡类别列表 -->
@@ -38,7 +38,7 @@
 
 <script setup>
 import { ref, onMounted } from 'vue';
-import request from '../../api/request.js';
+import request, { OSS_BASE_URL } from '../../api/request.js';
 
 const categories = ref([]);
 const loading = ref(true);
@@ -162,7 +162,7 @@ const shareConfig = {
   title: '🔥 加入学习打卡，一起进步！',
   desc: '坚持每一天，进步看得见！💪 多种打卡任务等你来挑战！',
   path: '/pages/checkin/checkin-home',
-  imageUrl: 'https://oss.yizhancs.cn/uploads/1776430628218-1zjz9l.png'
+  imageUrl: `${OSS_BASE_URL}/uploads/1776430628218-1zjz9l.png`
 };
 
 // 暴露给 Options API
@@ -242,7 +242,6 @@ export default {
   left: 0;
   right: 0;
   bottom: 0;
-  background: url('https://oss.yizhancs.cn/uploads/1776430628218-1zjz9l.png') center/cover no-repeat;
   border-radius: 0 0 30rpx 30rpx;
 }
 

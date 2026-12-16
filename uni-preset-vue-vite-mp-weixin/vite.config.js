@@ -1,5 +1,65 @@
 import { defineConfig } from 'vite'
 import uni from '@dcloudio/vite-plugin-uni'
+import fs from 'fs'
+import path from 'path'
+
+// ===== A/B 版本配置 =====
+// A = 商业版（域名 yizhansa.cn，数据库 8.130.86.245，小程序 appid wxde55ff9eaac37a35）
+// B = 个人版（域名 yizhancs.cn，数据库 139.199.9.132，小程序 appid wx889475050663f9f8）
+const EDITIONS = {
+  a: {
+    label: '商业版',
+    appid: 'wxde55ff9eaac37a35',
+    apiBase: 'https://yizhansa.cn/api',
+    requestDomain: 'https://yizhansa.cn',
+    ossDomain: 'https://oss.yizhansa.cn',
+  },
+  b: {
+    label: '个人版',
+    appid: 'wx889475050663f9f8',
+    apiBase: 'https://yizhancs.cn/api',
+    requestDomain: 'https://yizhancs.cn',
+    ossDomain: 'https://oss.yizhancs.cn',
+  },
+}
+
+// 当前构建版本（默认 B 个人版）
+const EDITION = process.env.EDITION || 'b'
+const EDITION_CONFIG = EDITIONS[EDITION] || EDITIONS.b
+
+// ===== 动态修改 manifest.json 的 appid 与域名白名单 =====
+const manifestPath = path.resolve(process.cwd(), 'src/manifest.json')
+let Manifest = fs.readFileSync(manifestPath, { encoding: 'utf-8' })
+
+function replaceManifest(pathStr, value) {
+  const arr = pathStr.split('.')
+  const len = arr.length
+  const lastItem = arr[len - 1]
+  let i = 0
+  const ManifestArr = Manifest.split(/\n/)
+  for (let index = 0; index < ManifestArr.length; index++) {
+    const item = ManifestArr[index]
+    if (new RegExp(`"${arr[i]}"`).test(item)) ++i
+    if (i === len) {
+      const hasComma = /,/.test(item)
+      ManifestArr[index] = item.replace(
+        new RegExp(`"${lastItem}"[\\s\\S]*:[\\s\\S]*`),
+        `"${lastItem}": ${value}${hasComma ? ',' : ''}`
+      )
+      break
+    }
+  }
+  Manifest = ManifestArr.join('\n')
+}
+
+replaceManifest('mp-weixin.appid', `"${EDITION_CONFIG.appid}"`)
+replaceManifest('mp-weixin.requestDomain', JSON.stringify([EDITION_CONFIG.requestDomain]))
+replaceManifest('mp-weixin.downloadFileDomain', JSON.stringify([EDITION_CONFIG.ossDomain, 'https://s3.hi168.com', EDITION_CONFIG.requestDomain]))
+replaceManifest('mp-weixin.uploadFileDomain', JSON.stringify([EDITION_CONFIG.ossDomain, 'https://s3.hi168.com', EDITION_CONFIG.requestDomain]))
+fs.writeFileSync(manifestPath, Manifest, { flag: 'w' })
+
+console.log(`[构建版本] ${EDITION_CONFIG.label} (${EDITION}) | appid=${EDITION_CONFIG.appid} | 域名=${EDITION_CONFIG.requestDomain}`)
+
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [
@@ -7,17 +67,19 @@ export default defineConfig({
   ],
   define: {
     __VERSION__: JSON.stringify('0.16.9'),
+    __API_BASE__: JSON.stringify(EDITION_CONFIG.apiBase),
+    __EDITION__: JSON.stringify(EDITION),
   },
   server: {
     host: '0.0.0.0',
     port: 5173,
     proxy: {
 			      '/api': {
-					        target: 'https://yizhancs.cn',
+					        target: 'http://localhost:3000',
 					        changeOrigin: true
 				      },
 				      '/latex': {
-					        target: 'https://yizhancs.cn',
+					        target: 'http://localhost:3000',
 					        changeOrigin: true
 				      }
 			    }

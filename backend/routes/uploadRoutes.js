@@ -26,6 +26,9 @@ router.get('/admin/images', adminAuth, uploadController.getImageList);
 // 获取图片详情（管理员）
 router.get('/admin/images/:id', adminAuth, uploadController.getImageDetail);
 
+// 更新图片信息（管理员）
+router.put('/admin/images/:id', adminAuth, uploadController.updateImage);
+
 // 删除图片（管理员）
 router.delete('/admin/images/:id', adminAuth, uploadController.deleteImage);
 
@@ -34,6 +37,12 @@ router.post('/admin/images/batch-delete', adminAuth, uploadController.batchDelet
 
 // 替换图片（管理员）
 router.post('/admin/images/:id/replace', adminAuth, upload.single('image'), uploadController.replaceImage);
+
+// 从ImgBB URL替换到OSS（单个）
+router.post('/admin/images/:id/replace-from-imgbb', adminAuth, uploadController.replaceFromImgBB);
+
+// 批量从ImgBB URL替换到OSS
+router.post('/admin/images/batch-replace-from-imgbb', adminAuth, uploadController.batchReplaceFromImgBB);
 
 // 扫描所有数据表中的图片链接（管理员）
 router.get('/upload/admin/scan-all-images', adminAuth, uploadController.scanAllImages);
